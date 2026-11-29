@@ -121,7 +121,7 @@ The build separately rejects that wording in every shipped text file. It also ex
 The parallel runner writes separate `results-<width>.json` and `qa-<width>.log` files, then combines only that
 run's ten contexts into `results.json`. No other test suite or browser profile is used.
 
-The semester contains only 수문학, 토질역학 and 관개배수공학. A 12-week history includes three classes without
+The timetable has six courses; recordings, transcripts and notes exist for 수문학, 토질역학 and 관개배수공학. A 12-week history includes three classes without
 recordings. All other recordings use a compact, locally generated silent 50-minute M4A stream, with measured
 duration and codec metadata; no voice or real classroom recording is included. Three full transcripts and two
 checked notes cover rainfall–runoff, the rational method, unit hydrographs and soil permeability. PDF and DOCX

@@ -41,7 +41,6 @@ BAD_NAME = "{where}에 쓸 수 없는 글자(제어·서식 문자, 대괄호, �
 UNDO_RECORDING = "지금 녹음 중이라 시간표를 되돌리지 않았습니다. 녹음이 끝난 뒤 다시 눌러 주세요."
 NEW_COURSE_NOTE = ("새 과목({names})은 시간표와 폴더에만 들어갔고, AI 앱에는 아직 보이지 않습니다. 보이게 하려면 사용자가 "
                    "Lecture Hub 앱의 설정 › AI › AI 앱 연결 › '보여 줄 과목'에서 직접 허용해야 합니다.")
-ROOM_NOTE = "강의실은 시간표 파일에 칸이 없어 저장하지 않았습니다."
 MAX_CLASSES = 80
 DAYS = list(timetable.DAYS)
 
@@ -88,7 +87,7 @@ _DAYS_SCHEMA = {"type": "array", "minItems": 1, "maxItems": 7, "items": {"type":
 _CLASS = {"type": "object", "additionalProperties": False, "required": ["course", "days", "start", "end"],
           "properties": {"course": {"type": "string", "minLength": 1, "maxLength": 60, "description": "과목 이름"},
                          "days": _DAYS_SCHEMA, "start": _CLOCK, "end": {**_CLOCK, "description": "끝 시각 HH:MM"},
-                         "room": {"type": "string", "maxLength": 100, "description": "강의실(선택, 저장하지 않음)"}}}
+                         "room": {"type": "string", "maxLength": 40, "description": "강의실(선택, 예: 101호)"}}}
 
 DEFINITIONS = [
     _tool("set_timetable", "시간표 바꾸기",
@@ -137,7 +136,8 @@ def _check_timetable_args(arguments: dict) -> None:
             raise InvalidArguments(f"classes {n}번째 항목의 days는 월·화·수·목·금·토·일 중에서 골라야 합니다")
         if not (_clock_ok(item["start"]) and _clock_ok(item["end"])) or item["start"] >= item["end"]:
             raise InvalidArguments(f"classes {n}번째 항목의 시각은 HH:MM이고 start가 end보다 앞이어야 합니다")
-        if "room" in item and (not isinstance(item["room"], str) or len(item["room"]) > 100):
+        if "room" in item and (not isinstance(item["room"], str) or len(item["room"]) > 40
+                               or (item["room"].strip() and not _name_ok(item["room"]))):
             raise InvalidArguments(f"classes {n}번째 항목의 room이 맞지 않습니다")
     removing = arguments.get("remove_courses", [])
     if not isinstance(removing, list) or len(removing) > 30 or \
@@ -160,7 +160,8 @@ def _slot_key(slot: dict) -> tuple:
 
 
 def _slots_text(slots: list[dict]) -> str:
-    return ", ".join(f"{s['day']} {s['start']}~{s['end']}" for s in sorted(slots, key=_slot_key)) or "없음"
+    return ", ".join(f"{s['day']} {s['start']}~{s['end']}" + (f" ({s['room']})" if s.get("room") else "")
+                     for s in sorted(slots, key=_slot_key)) or "없음"
 
 
 def _timetable_state(root: Path) -> dict:
@@ -222,10 +223,15 @@ def _plan_timetable(connection: sqlite3.Connection, gate: Gate, arguments: dict)
                 new.append(folder)
         entry = wanted.setdefault(folder, {"name": by_folder[folder]["name"] if folder in by_folder else name,
                                            "folder": folder, "slots": []})
+        room = " ".join(str(item.get("room") or "").split())
+        old = {_slot_key(s): s for s in by_folder.get(folder, {}).get("slots", [])}
         for day in item["days"]:
             slot = {"day": day, "start": item["start"], "end": item["end"]}
-            if slot not in entry["slots"]:
-                entry["slots"].append(slot)
+            if any(_slot_key(s) == _slot_key(slot) for s in entry["slots"]):
+                continue
+            before = old.get(_slot_key(slot), {})  # keep the room and lecturer already written for this class
+            extra = {"room": room or before.get("room"), "professor": before.get("professor")}
+            entry["slots"].append({**slot, **{k: v for k, v in extra.items() if v}})
     removed: list[str] = []
     if arguments["mode"] == "replace":
         removed = [c["folder"] for c in current if c["folder"] in allowed and c["folder"] not in wanted]
@@ -275,7 +281,7 @@ def _plan_timetable(connection: sqlite3.Connection, gate: Gate, arguments: dict)
         term_after = {"start": start, "end": end}
     return {"rows": rows, "added": added, "changed": changed,
             "removed": [by_folder[f]["name"] for f in removed], "new": new, "term_before": term_before,
-            "term_after": term_after, "rooms": any(str(i.get("room") or "").strip() for i in arguments["classes"])}
+            "term_after": term_after}
 
 
 def _timetable_nothing(plan: dict) -> bool:
@@ -308,8 +314,6 @@ def _timetable_fields(plan: dict, mode: str) -> list:
     fields += lines
     if plan["term_after"] != plan["term_before"]:
         fields.append(("개강·종강", f"{_term_text(plan['term_before'])} → {_term_text(plan['term_after'])}"))
-    if plan["rooms"]:
-        fields.append(("강의실", "시간표 파일에 칸이 없어 저장하지 않음"))
     return fields
 
 
@@ -403,8 +407,6 @@ def set_timetable(connection: sqlite3.Connection, gate: Gate, arguments: dict, c
         message += " 시간표에서 뺀 과목의 폴더·녹음·자료는 그대로입니다."
     if new_names:
         message += " " + NEW_COURSE_NOTE.format(names=", ".join(new_names))
-    if plan["rooms"]:
-        message += " " + ROOM_NOTE
     reply = {"ok": True, "change_id": change_id, "added": plan["added"], "changed": plan["changed"],
              "removed": plan["removed"], "new_courses": new_names,  # no new_folders (review M2) nor schedules (L1)
              "term": plan["term_after"] or None, "message": message}

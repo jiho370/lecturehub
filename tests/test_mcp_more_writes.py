@@ -57,20 +57,37 @@ def test_MCP_MORE_001_set_timetable_merge_asks_shows_the_diff_and_writes_through
     body = fake.shown[0]["body"]
     assert fake.shown[0]["instruction"] == "시간표 바꾸기 — 허용할까요?"
     assert f"시간 바꿈: {ALLOWED}: 월 09:00~10:15, 수 09:00~10:15 → 월 10:00~11:15" in body.splitlines()
-    assert f"넣음: {NEW}: 금 10:00~11:15 — 새 과목(폴더를 새로 만듦)" in body.splitlines()
-    assert "강의실: 시간표 파일에 칸이 없어 저장하지 않음" in body and HIDDEN not in body
+    assert f"넣음: {NEW}: 금 10:00~11:15 (합성관 101) — 새 과목(폴더를 새로 만듦)" in body.splitlines()
+    assert HIDDEN not in body
     assert table(library) == {ALLOWED: ["월 10:00~11:15"], HIDDEN: ["화 13:00~14:15"], NEW: ["금 10:00~11:15"]}
     assert (library / NEW).is_dir()  # timetable.write adds the folder; nothing is renamed or removed
     backups = list((library / "_lecturehub" / "backups").glob("시간표_*.csv"))
     assert backups and backups[0].read_bytes() == before
     assert schedule(library, "ca") == [(0, 36_000_000, 40_500_000)]  # the library's weekly slots follow (sync_schedule)
     assert payload["new_courses"] == [NEW] and "보여 줄 과목" in payload["message"]
-    assert more_writes.ROOM_NOTE in payload["message"]
+    assert {key[0]: value.get("room") for key, value in timetable.details(library).items()}[NEW] == "합성관 101"
     # a brand-new course is NOT allowed for the AI app: consent stays the user's
     assert not access.course_allowed(library, NEW)
     assert call("list_courses")[0]["count"] == 1
     assert changes.recent(library)[0]["tool"] == "set_timetable" and changes.recent(library)[0]["undoable"]
     assert changes.signature(library) is not None  # the running app is told (marker)
+
+
+def test_MCP_MORE_001b_a_call_without_room_keeps_the_room_and_lecturer_already_written(library, monkeypatch):
+    courses = timetable.read(library)
+    for row in courses:
+        for slot in row["slots"]:
+            slot.update(room="합성관 1", professor="합성 교수")
+    timetable.write(library, courses)
+    answer(monkeypatch, approve.ONCE)
+    payload, is_error, _ = call("set_timetable", {"mode": "merge", "classes": [
+        {"course": ALLOWED, "days": ["월"], "start": "09:00", "end": "10:15"}]})
+    assert not is_error, payload
+    kept = [slot for row in timetable.read(library) if row["name"] == ALLOWED for slot in row["slots"]]
+    assert kept == [{"day": "월", "start": "09:00", "end": "10:15", "room": "합성관 1", "professor": "합성 교수"}]
+    # the AI app is told the room but never the lecturer
+    shown, is_error, _ = call("get_timetable", {})
+    assert not is_error and "합성관 1" in json.dumps(shown, ensure_ascii=False) and "합성 교수" not in json.dumps(shown, ensure_ascii=False)
 
 
 def test_MCP_MORE_002_replace_keeps_courses_the_ai_app_cannot_see_and_a_new_course_stays_out_of_reach(library, monkeypatch):

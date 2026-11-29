@@ -16,7 +16,18 @@ from pathlib import Path
 from .demo_content import COURSE, COURSES, SLIDES, SOIL_TRANSCRIPT, TOPICS, TRANSCRIPT, UNIT_SLIDES, UNIT_TRANSCRIPT
 
 LECTURE_TITLE = "합리식과 도달시간"
-CLASS_LENGTH = timedelta(minutes=170)  # three-hour blocks, 09:00–11:50 (the week grid reads better than 75-minute ones)
+CLASS_LENGTH = timedelta(minutes=70)  # 75-minute classes; an example recording starts 5 minutes in
+# An ordinary week of six 3-credit courses (user 2026-11-29): 75 minutes twice a week, one course once for three hours.
+# Rooms and lecturers are made up. Only the three courses in COURSES have recordings, notes and dated history.
+TIMETABLE = (
+    (COURSE, "수금", "11:00", "12:15", "101호", "한서준"),
+    ("토질역학", "화목", "11:00", "12:15", "205호", "윤지아"),
+    ("관개배수공학", "월수", "14:00", "15:15", "310호", "강도현"),
+    ("공학수학 1", "월수", "09:30", "10:45", "102호", "서민재"),
+    ("재료역학", "화목", "14:00", "15:15", "207호", "임하늘"),
+    ("죽음의 과학적 이해", "월", "11:00", "13:50", "103호", "조은별"),
+)
+STARTS = {name: (int(start[:2]), int(start[3:])) for name, _, start, *_ in TIMETABLE}
 
 
 def default_dest() -> Path:
@@ -158,11 +169,11 @@ def _showcase(connection, dest: Path, now: datetime, rich: list[dict], notes: li
     # A term's worth of dated items, so the month calendar is not empty outside this week: midterms five weeks ago,
     # a presentation and a report in two weeks, finals in the term's last week (the class's own weekday and hour).
     for course, kind, title, offset_days, start in [
-            ("관개배수공학", "exam", "중간고사", -35, "13:00"), ("토질역학", "exam", "중간고사", -34, "10:00"),
-            (COURSE, "exam", "중간고사", -33, "09:00"),
-            ("관개배수공학", "presentation", "관개 계획 발표", 16, "13:00"), ("토질역학", "report", "투수시험 보고서", 18, None),
-            ("관개배수공학", "exam", "기말고사", 21, "13:00"), ("토질역학", "exam", "기말고사", 22, "10:00"),
-            (COURSE, "exam", "기말고사", 23, "09:00")]:
+            ("관개배수공학", "exam", "중간고사", -35, "14:00"), ("토질역학", "exam", "중간고사", -34, "11:00"),
+            (COURSE, "exam", "중간고사", -33, "11:00"),
+            ("관개배수공학", "presentation", "관개 계획 발표", 16, "14:00"), ("토질역학", "report", "투수시험 보고서", 18, None),
+            ("관개배수공학", "exam", "기말고사", 21, "14:00"), ("토질역학", "exam", "기말고사", 22, "11:00"),
+            (COURSE, "exam", "기말고사", 23, "11:00")]:
         cal.add(connection, kind=kind, title=title, day=str(monday + timedelta(days=offset_days)),
                 course_id=schedule.resolve_course(connection, course), start=start)
     cancel_day = monday + timedelta(days=3)
@@ -173,7 +184,7 @@ def _showcase(connection, dest: Path, now: datetime, rich: list[dict], notes: li
     cal.set_status(connection, closure, "confirmed", "발언을 듣고 날짜 확인")
     schedule.add_exceptions(connection, [cancel_day], course_id=soil_id, kind="휴강", note="실험실 점검 · 수업 중 안내 확인")
     makeup_day = monday + timedelta(days=4)
-    makeup_note = "15:00-17:50 실험실 점검에 따른 보강 · 강의실: 301호"
+    makeup_note = "15:00-16:15 실험실 점검에 따른 보강 · 강의실: 301호"
     exception = schedule.add_exceptions(connection, [makeup_day], course_id=soil_id, kind="보강", note=makeup_note)
     etl = dest / "_lecturehub" / "etl"
     etl.mkdir(parents=True, exist_ok=True)
@@ -212,7 +223,7 @@ def _showcase(connection, dest: Path, now: datetime, rich: list[dict], notes: li
     _quote(connection, candidate, {"post_id": "trial-notice", "announcement": True, "board": "공지", "title": announcements[0]["title"],
                                   "posted": now.isoformat(), "quote": quote, "quotes": [quote], "url": ""}, now, etl=True)
     exam_id = cal.add(connection, kind="quiz", title="중간 점검 퀴즈 준비", day=str(quiz_day), course_id=course_id,
-                      start="09:00", note="계산기 · 유출계수·도달시간·IDF 곡선", source_ref="ai_app:trial-quiz", by="ai_app")
+                      start="11:00", note="계산기 · 유출계수·도달시간·IDF 곡선", source_ref="ai_app:trial-quiz", by="ai_app")
     log(changes.entry("add_calendar_event", COURSE, "중간 점검 퀴즈 준비 일정 추가",
                                       {"kind": "calendar", "event_id": exam_id, "after": cal.snapshot(connection, exam_id)}))
     # by lecture, not by the path the note job returned: a temp folder can be spelled two ways (8.3 short name on the
@@ -266,11 +277,10 @@ def make(dest: Path | None = None, *, now: datetime | None = None) -> dict:
                 return {"root": str(dest), "state": "ready", "course": COURSE}
     dest.mkdir(parents=True, exist_ok=True)
     timetable.write(dest, [
-        {"name": COURSE, "slots": [{"day": d, "start": "09:00", "end": "11:50"} for d in "수금"]},
-        {"name": "토질역학", "slots": [{"day": d, "start": "10:00", "end": "12:50"} for d in "화목"]},
-        {"name": "관개배수공학", "slots": [{"day": d, "start": "13:00", "end": "15:50"} for d in "월수"]},
+        {"name": name, "slots": [{"day": d, "start": start, "end": end, "room": room, "professor": professor}
+                                 for d in days]} for name, days, start, end, room, professor in TIMETABLE
     ], now=now)
-    monday = (now - timedelta(days=now.weekday())).replace(hour=9, minute=5, second=0, microsecond=0)
+    monday = (now - timedelta(days=now.weekday())).replace(hour=11, minute=5, second=0, microsecond=0)
     timetable.save_term(dest, str((monday - timedelta(weeks=11)).date()), str((monday + timedelta(weeks=4)).date()))
     pdfdoc.write_slides(dest / COURSE / "강의자료" / "강우–유출과 합리식.pdf", SLIDES)
     pdfdoc.write_slides(dest / COURSE / "강의자료" / "단위도와 홍수추적.pdf", UNIT_SLIDES)
@@ -293,7 +303,7 @@ def make(dest: Path | None = None, *, now: datetime | None = None) -> dict:
     main = held(monday + timedelta(days=2))
     specs = [(COURSE, main, TRANSCRIPT, LECTURE_TITLE),
              (COURSE, main - timedelta(weeks=1), UNIT_TRANSCRIPT, "단위도 유도와 중첩"),
-             ("토질역학", held((monday + timedelta(days=1)).replace(hour=10)), SOIL_TRANSCRIPT, "투수계수와 유효응력")]
+             ("토질역학", held((monday + timedelta(days=1)).replace(hour=11)), SOIL_TRANSCRIPT, "투수계수와 유효응력")]
     with closing(db.connect(database)) as connection:
         extract.extract(connection, dest)
         for course, started, rows, title in specs:
@@ -323,8 +333,9 @@ def make(dest: Path | None = None, *, now: datetime | None = None) -> dict:
             for week in range(12):
                 for slot, day in enumerate(days):
                     lecture_day = (monday - timedelta(weeks=11 - week) + timedelta(days=day)).date()
+                    hour, minute = STARTS[course]
                     history_start = datetime.combine(lecture_day, monday.time(), tzinfo=now.tzinfo).replace(
-                        hour={COURSE: 9, "토질역학": 10, "관개배수공학": 13}[course])
+                        hour=hour, minute=minute + 5)
                     if history_start + CLASS_LENGTH > now:
                         continue
                     if course == "토질역학" and lecture_day == (monday + timedelta(days=3)).date():

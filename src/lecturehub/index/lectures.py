@@ -17,9 +17,10 @@ from lecturehub.core.events import EventStore
 from lecturehub.core.ids import new_ulid
 
 # D-049 default order (settable later): user choice > canonical > MAI > Google > Daglo/Clova > Whisper.
-ENGINE_RANK = {"canonical": 0, "mai": 1, "gemini_transcribe": 2, "daglo": 3, "clova": 3, "whisper": 4,
-               "live_captions": 5}
-ENGINE_LABEL = {"canonical": "통합본", "mai": "MAI", "gemini_transcribe": "Google", "daglo": "다글로",
+# "corrected": a Sonnet-corrected copy (transcription/correct.py, user 2026-11-28) — used ahead of the raw engines
+ENGINE_RANK = {"canonical": 0, "corrected": 0.5, "mai": 1, "gemini_transcribe": 2, "daglo": 3, "clova": 3,
+               "whisper": 4, "live_captions": 5}
+ENGINE_LABEL = {"canonical": "통합본", "corrected": "교정본", "mai": "MAI", "gemini_transcribe": "Google", "daglo": "다글로",
                 "clova": "클로바", "whisper": "Whisper", "live_captions": "실시간 자막"}
 WEEKDAYS = "월화수목금토일"
 
@@ -80,7 +81,7 @@ def in_use(connection: sqlite3.Connection, lecture_id: str, transcripts: list[di
 
 
 def _policy_reason(pick: dict) -> str:
-    return f"우선순위 규칙(사용자 > 통합본 > MAI > Google > 다글로·클로바 > Whisper): {engine_label(pick['engine'])}"
+    return f"우선순위 규칙(사용자 > 통합본 > 교정본 > MAI > Google > 다글로·클로바 > Whisper): {engine_label(pick['engine'])}"
 
 
 def choose_in_use(connection: sqlite3.Connection, lecture_id: str, transcript_id: str, *, decided_by: str,

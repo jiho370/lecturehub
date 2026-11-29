@@ -96,7 +96,7 @@ def test_hold_screen_asks_one_question_at_a_time_with_the_plain_reason():
 
 def test_qa_helper_stays_out_of_the_public_edition():
     # the room-booking pair in front is owner-only and cut from the public page (D-087); both forms hide these three
-    assert '["qaBtn", "qa"], ["capBtn", "captions"], ["maiHint", "mai"]].forEach(([id, k]) => { const el = $(id); if (el && !ed(k)) { el.hidden = true; el.style.display = "none"; } });' in JS
+    assert '["qaBtn", "qa"], ["capBtn", "captions"], ["maiHint", "mai"]].forEach(([id, k]) => { const el = $(id); if (el) el.hidden = !ed(k); });' in JS
 
 def test_side_view_takes_the_right_third_and_comes_back():
     """User 2026-11-14: [옆으로 보기] puts the window on the right third at full height, live transcript + a transcript."""

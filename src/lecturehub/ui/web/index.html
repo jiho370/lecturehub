@@ -57,6 +57,8 @@
 
 <div class="app">
   <!-- left rail (user pick 2026-09-29: "B안"): destinations always visible, labelled -->
+  <!-- What a build may lack (core/edition.py PUBLIC_OFF) is written here as hidden; applyLabs() in app.js shows it
+       once api.init() has said this build has it, so the public edition never draws it, not even at startup. -->
   <nav class="rail" id="rail">
     <button class="rb" id="homeBtn" title="오늘 — 이번 달 달력과 할 일(날짜를 누르면 일정 추가)"><svg><use href="#i-cal"/></svg><span>달력</span></button>
     <button class="rb" id="sideBtn" title="강의 목록 열기/닫기"><svg><use href="#i-folder"/></svg><span>강의</span></button>
@@ -75,9 +77,9 @@
     <span class="lstate" id="lstate" hidden></span><button class="lnext" id="lnext" hidden></button><button class="ibtn lec-trash" id="lecDiscard" hidden title="이 회차 버리기 — 녹음을 휴지통으로(되살릴 수 있음)"><svg><use href="#i-trash"/></svg></button>
     <div class="right">
       <button class="exam-chip" id="examChip" hidden></button>
-      <button class="cap-chip" id="qaBtn" title="발표 질의응답 도우미 — 자료와 실시간 자막으로 Claude가 답할 거리를 줌">질의응답</button>
+      <button class="cap-chip" id="qaBtn" hidden title="발표 질의응답 도우미 — 자료와 실시간 자막으로 Claude가 답할 거리를 줌">질의응답</button>
       <button class="cap-chip" id="sideViewBtn" title="옆으로 보기 — 창을 화면 오른쪽 1/3로 줄여 실시간 전사와 전사만 봅니다. 왼쪽에는 PDF·크롬을 띄우세요">옆으로 보기</button>
-      <button class="cap-chip" id="capBtn" title="실시간 자막 — 말하는 것을 바로 글로(Google)">자막</button>
+      <button class="cap-chip" id="capBtn" hidden title="실시간 자막 — 말하는 것을 바로 글로(Google)">자막</button>
       <div class="status-chip" title="녹음을 글로 바꾸는 서비스의 남은 양 — 누르면 자세히" id="engines" role="button" tabindex="0"><span><i class="dot"></i>전사</span></div>
     </div>
   </header>
@@ -143,7 +145,7 @@
         <div class="empty" id="trEmpty">
           <svg style="width:34px;height:34px;color:var(--faint)"><use href="#i-wave"/></svg>
           <div class="big">녹음 버튼을 눌러 시작하세요</div>
-          <div>수업이 끝나면 이 회차에 연결하고, 동의한 과목은 Google로 바로 전사합니다.<span id="maiHint"><br>필요하면 MAI로 보강할 수 있습니다.</span></div>
+          <div>수업이 끝나면 이 회차에 연결하고, 동의한 과목은 Google로 바로 전사합니다.<span id="maiHint" hidden><br>필요하면 MAI로 보강할 수 있습니다.</span></div>
         </div>
         <div class="body-scroll" id="trList" style="display:none"></div>
         <div class="lv-head" id="lvHead" style="display:none"></div>

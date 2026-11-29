@@ -124,6 +124,22 @@ def test_WEEK_003_closures_keep_faded_regular_slot_only_in_picture(semester, clo
     assert Library(root).week_view(NOW)["days"][2]["classes"][0]["kind"] == "휴강"
 
 
+def test_WEEK_008_closure_candidate_marks_the_class_without_cancelling_it(semester):
+    """A 휴강 still waiting for [확정] marks the class "휴강일 수 있음"; it stays a class (user 2026-11-27)."""
+    root, connection = semester
+    connection.execute("INSERT INTO Schedule(course_id,weekday,start,end) VALUES ('a',2,32400000,36000000)")
+    connection.execute("INSERT INTO Schedule(course_id,weekday,start,end) VALUES ('b',2,39600000,43200000)")
+    found = event(connection, NOW, kind="closure", start=None, status="candidate")
+    event(connection, NOW + timedelta(days=1), kind="closure", course="b", start=None, status="cancelled")
+    connection.commit()
+    days = Library(root).week_view(NOW)["days"]
+    a, b = days[2]["classes"]
+    assert a["kind"] == "정규" and a["maybe_closed"]["event_id"] == found
+    assert "maybe_closed" not in b  # another course
+    assert all("maybe_closed" not in c for d in days for c in d["classes"] if d["date"] != NOW.date().isoformat())
+    assert [c.course_id for c in schedule.daily_schedule(connection, NOW.date())] == ["a", "b"]  # still recordable
+
+
 def test_WEEK_004_browsing_month_boundary_weekends_and_axis_minimum(semester):
     """D-081 / WEEK-004: signed offsets, Sunday classes and a minimum span ending at midnight."""
     root, connection = semester

@@ -338,10 +338,10 @@
   // All course names come from the synthetic recording.
   const PERMISSION_STATES = { allowed: "허락함", syllabus: "강의계획서 허용", unknown: "아직 확인 안 함", forbidden: "금지" };
   const CONSENT_LABELS = { ai_app_link: "AI 앱 연결 · 내가 연결한 AI 앱", codex_notices: "OpenAI Codex · 수업 중 공지 찾기", codex_etl_notices: "OpenAI Codex · eTL 공지에서 일정 찾기",
-    codex_note: "OpenAI Codex · 정리본", gemini_transcribe: "Google · 녹음 전사" };
+    codex_note: "OpenAI Codex · 정리본", gemini_transcribe: "Google · 녹음 전사", claude_correct: "Anthropic · 전사 교정" };
   const set = {
     courses: (CALLS["init[]"].courses || []).map((c) => c.folder),
-    permission: {}, consent: {}, link: true, noticesOn: true, engine: "codex", live: "quick", update: true, classReminder: false,
+    permission: {}, consent: {}, link: true, noticesOn: true, engine: "codex", live: "quick", correct: "cli", update: true, classReminder: false,
     notify: { assignment_new: true, due_changed: true, files_new: true },
   };
   const NOTIFY_LABELS = { assignment_new: "새 eTL 과제", due_changed: "eTL 과제 마감이 바뀜", files_new: "eTL에 새 강의자료" };
@@ -371,9 +371,17 @@
     live_engine_get: () => ({ ok: true, engine: set.live, choices: { quick: "Gemini Live — 말하자마자 글로(무료 Gemini 키, 소음에 약함)",
       chirp: "Chirp 3 — 더 정확, 15~25초 늦게 나옴(Google Cloud 로그인, 월 60분 무료 뒤 유료)", both: "둘 다 — 빠른 줄을 먼저 보이고 Chirp 줄로 확정" } }),
     live_engine_set: (v) => { set.live = v; return { ok: true, engine: v }; },
+    correct_backend_get: () => correctSetting(),
+    correct_backend_set: (v) => { set.correct = v; return { ok: true, backend: v }; },
+    correct_allow: (course) => { grant("claude_correct", [course]); return correctSetting(); },
+    correct_allow_all: (names) => { grant("claude_correct", names); return correctSetting(); },
     update_status: () => ({ ok: true, possible: true, on: set.update, available: false }), update_set: (on) => { set.update = !!on; return { ok: true }; },
     about: () => clone(CALLS["about[]"]),
   };
+  function correctSetting() {
+    return { ok: true, backend: set.correct, choices: { cli: "Claude Code(claude -p, 내 구독) — Sonnet", api: "Anthropic API(키 필요, 쓴 만큼 요금) — Sonnet", off: "끄기 — 전사본을 교정하지 않음" }, problem: "",
+      courses: set.courses.map((c) => ({ course: c, allowed: has("claude_correct", c) })) };
+  }
   function noticesSetting() {
     const needs = set.engine === "codex" ? set.courses.filter((c) => !has("codex_notices", c)).slice(0, 2) : [];
     return { ok: true, on: set.noticesOn, engine: set.engine, engines: { codex: "ChatGPT Edu (Codex)", google: "Google Gemini" }, default_engine: "codex",
@@ -482,7 +490,7 @@
   document.addEventListener("DOMContentLoaded", () => {
     const bar = document.createElement("div");
     bar.className = "trial-bar";
-    bar.innerHTML = "<span>Lecture Hub 1.1.0 · 예시 학기 · 앱을 보여 주려고 만든 데이터 · 설치: Microsoft Store</span><button id=\"demoReset\">처음부터</button>";
+    bar.innerHTML = "<span>Lecture Hub · 예시 학기 ·앱을 보여 주려고 만든 데이터 · 설치: Microsoft Store</span><button id=\"demoReset\">처음부터</button>";
     if (new URLSearchParams(location.search).get("bare") !== "1") document.body.prepend(bar);
     bar.querySelector("#demoReset").onclick = () => { try { sessionStorage.clear(); localStorage.clear(); } catch (e) { /* */ } location.reload(); };
     const css = document.createElement("style");

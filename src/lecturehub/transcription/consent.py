@@ -75,6 +75,12 @@ NOTICES = {
         "CLI 로그인 상태만으로는 Edu 작업 공간인지 알 수 없습니다. 계정에서 직접 확인하세요.\n"
         "정책: https://learn.chatgpt.com/docs/pricing"),
     "claude_note": TEXT_RIGHTS +"이 과목의 전사본·강의자료 글을 Claude Code(Anthropic)로 보내 노트를 만듭니다. HTML 도우미에서는 자료 파일·그림도 읽을 수 있습니다.\n" + CLAUDE_POLICY,
+    "claude_correct": TEXT_RIGHTS + (
+        "이 과목의 Google 전사가 끝날 때마다 전사 글을 과목 이름·수업 날짜, 그 회차에 연결한 강의자료 글과 함께 "
+        "Claude Sonnet(Anthropic)으로 보내 잘못 들린 말을 교정합니다. 연결한 강의자료가 없으면 이 과목 폴더의 PDF 파일 이름과 "
+        "쪽 첫 줄을 보내 이 수업의 자료를 고르게 하고, 고른 자료(최대 2개)의 글을 보냅니다. 소리는 보내지 않습니다.\n"
+        "설정에서 고른 방식(Claude Code 또는 Anthropic API)으로 보냅니다. 원래 전사본은 그대로 두고 교정본을 따로 저장합니다.\n"
+        "API는 Anthropic 상업 약관을 따르며 기본적으로 학습에 쓰이지 않습니다.\n") + CLAUDE_POLICY,
     "claude_qa": TEXT_RIGHTS + "발표 자료 글과 실시간 자막 글을 Claude Code(Anthropic)로 보내 답할 거리를 받습니다.\n" + CLAUDE_POLICY,
     "ai_app_link": TEXT_RIGHTS + (
         "이 과목의 전사 글, 정리본, 강의자료 글, 달력 일정, 앱이 받아 둔 eTL 공지와 과제 목록(제목·마감·제출 상태, 점수 없음)을 내가 연결한 AI 앱"

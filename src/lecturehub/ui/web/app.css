@@ -453,13 +453,14 @@ body.home-view .center > .home{display:flex}
 .week-class strong{font-weight:600;font-size:12px}
 .week-class.cancelled{opacity:.5}.week-class.cancelled strong{text-decoration:line-through}
 .week-class.changed{border-style:dashed;border-left-width:2px}.week-kind{font-weight:600}
-/* text never leaves its block (user 2026-11-26): the block is its own size container, and lines that do not fit are
-   dropped in this order: room, then time, then the 휴강/보강 label (the title attribute always has everything) */
+.week-class.maybe-closed{opacity:.75;border-style:dashed}
+/* text never leaves its block (user 2026-11-26): the block is its own size container. Room and time are always shown
+   (user 2026-11-29): a small block shrinks the text, and only one too short for two lines drops the room line and the
+   휴강/보강 label (the title attribute always has everything) */
 .week-class{container-type:size;justify-content:flex-start}
 /* heights are of the block's inside (its padding and border are not counted): a line is about 14px */
-@container (max-height:55px){.week-room{display:none!important}}
-@container (max-height:41px){.week-class.changed .week-time,.week-class.cancelled .week-time{display:none!important}}
-@container (max-height:27px){.week-time,.week-kind{display:none!important}}
+@container (max-height:62px){.week-class strong{font-size:11px;line-height:1.1}.week-class .week-kind,.week-class .week-time,.week-class .week-room{font-size:10px;line-height:1.1}}
+@container (max-height:27px){.week-room,.week-kind{display:none!important}}
 @container (max-height:13px){.week-class strong{font-size:10px;line-height:1.1}}
 @container (max-width:70px){.week-class strong{font-size:11px}.week-time,.week-kind,.week-room{font-size:10px}}
 .week-class:hover,.week-class:focus-visible{z-index:3;outline:2px solid var(--accent);outline-offset:-2px}
@@ -1187,7 +1188,7 @@ body.home-view .todo{display:none}
 .day-chip{display:inline-block;font-size:11px!important;color:var(--ink)!important;background:rgba(var(--course-rgb),.13);border-radius:4px;padding:2px 5px;flex:none}
 .day-row.cancelled{opacity:.55}.day-row.cancelled strong,.day-row.cancelled .day-time{text-decoration:line-through}
 .day-view .hint,.day-empty{font-size:13px;color:var(--sub);margin:8px 4px}
-@media(min-width:901px){body.home-view .body.noside{grid-template-columns:minmax(0,1fr) minmax(280px,25%)}}
+@media(min-width:901px){body.home-view .body.noside{grid-template-columns:minmax(0,1fr) minmax(320px,31%)}}
 @media(max-width:900px){
   body.home-view .app{height:auto;min-height:100vh;grid-template-columns:56px minmax(0,1fr)}
   body.home-view .rail{position:sticky;top:0;height:100vh;overflow-y:auto}
@@ -1207,6 +1208,23 @@ body.home-view .todo{display:none}
   .home-month .day{padding:2px}
 }
 
+/* Week timetable (user 2026-11-29, compared with a phone timetable app): the light tint and outline stay; the name and room
+   in the middle of the block and large: name, room and lecturer, time, then a special note (휴강·보강·시간변경) on the last line.
+   Hour numbers and centred day names. */
+.week-grid{grid-template-columns:26px repeat(var(--week-days),minmax(0,1fr))}
+.week-day-head>b{text-align:center;font-size:13px}
+.week-chip span,.week-chip small{font-size:12px}
+.week-axis span,.week-axis span:first-child{transform:none;margin-top:3px;font-size:12px}
+.week-axis span:last-child{display:none}
+.week-class{justify-content:safe center;text-align:center}
+.week-class strong{font-weight:700}
+.week-time{order:1}.week-kind{order:2}
+/* a long course name takes a second line; text grows in steps with the block, so blocks of one width look alike */
+.week-class strong{display:-webkit-box;-webkit-box-orient:vertical;-webkit-line-clamp:2;white-space:normal;word-break:keep-all}
+@container (max-height:80px){.week-class strong{-webkit-line-clamp:1}}
+@container (min-height:68px) and (min-width:96px){.week-class strong{font-size:14px;line-height:1.3}.week-class .week-kind,.week-class .week-time,.week-class .week-room{font-size:12px;line-height:1.25}}
+@container (min-height:86px) and (min-width:130px){.week-class strong{font-size:17px;line-height:1.35}.week-class .week-kind,.week-class .week-time,.week-class .week-room{font-size:13.5px;line-height:1.35}}
+@container (min-height:104px) and (min-width:150px){.week-class strong{font-size:21px;line-height:1.4}.week-class .week-kind,.week-class .week-time,.week-class .week-room{font-size:15px;line-height:1.45}}
 /* Home, left side: the week or the month, one at a time (user 2026-11-26: both together left the month too little
    room). The switch sits in both headers; the week is the default on every start. */
 #home[data-mode="week"] .home-month{display:none}

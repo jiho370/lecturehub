@@ -9,6 +9,7 @@ from pathlib import Path
 from safety import isolate
 
 isolate()
+from lecturehub import __version__  # noqa: E402
 from lecturehub.core import settings  # noqa: E402
 from lecturehub.ui.app import Api, open_library, open_room  # noqa: E402
 from lecturehub.ui.backend import Backend  # noqa: E402
@@ -19,7 +20,7 @@ if not root.resolve().is_relative_to(Path(__file__).resolve().parents[2] / "work
 backend = Backend(fake_engine=True)
 api = Api(backend, open_library(backend.root), None, open_room(backend))
 clock = datetime.now().astimezone()
-calls = {"__meta": {"recorded_at": clock.isoformat(), "version": "1.1.0"}}
+calls = {"__meta": {"recorded_at": clock.isoformat(), "version": __version__}}
 calls["__meta"]["audio_base64"] = base64.b64encode((root / "_lecturehub" / "example_audio.m4a").read_bytes()).decode("ascii")
 
 
@@ -40,7 +41,7 @@ for name in ("init", "state", "appearance", "ai_status", "sidebar", "note_collec
              "engines", "captions_status", "suggest_course", "recording_permissions", "etl_status", "etl_board",
              "setup_info", "folder_layout_get", "week_view", "today_briefing",
              "reminders_get", "stay_get", "consent_list", "ai_link_state", "ai_link_status", "notices_setting_get",
-             "etl_notify_get", "live_engine_get", "update_status", "about", "notices_attention", "etl_news_new",
+             "etl_notify_get", "live_engine_get", "correct_backend_get", "update_status", "about", "notices_attention", "etl_news_new",
              "import_recent"):
     rec(name)
 for offset in range(-8, 9):

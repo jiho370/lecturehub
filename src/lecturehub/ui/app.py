@@ -49,6 +49,7 @@ CONSENT_TITLES = {"gemini_transcribe": "Google로 녹음을 보낼까요?",
                   "codex_note": "OpenAI Codex로 자료 글을 보낼까요?", "claude_note": "Anthropic으로 자료 글을 보낼까요?",
                   "codex_notices": "OpenAI Codex로 전사 글을 보내 수업 중 공지를 찾을까요?",
                   "codex_etl_notices": "OpenAI Codex로 eTL 공지를 보내 일정을 찾을까요?",
+                  "claude_correct": "Anthropic(Claude)으로 전사 글을 보내 교정할까요?",
                   "ai_app_link": "연결한 AI 앱이 이 과목 자료를 읽게 할까요?"}
 
 
@@ -196,6 +197,21 @@ class Api:
 
     def live_engine_set(self, engine):
         return self._backend.live_engine_set(str(engine or ""))
+
+    def correct_backend_get(self):
+        return self._backend.correct_backend_get()
+
+    def correct_backend_set(self, backend):
+        return self._backend.correct_backend_set(str(backend or ""))
+
+    def correct_allow(self, course, token=None):
+        """Store this course's ``claude_correct`` consent (transcript text to Anthropic, D-090): only with the
+        native dialog's one-time token (consent_confirm("claude_correct", course)). Taking it back is
+        consent_revoke."""
+        course = str(course or "")
+        if not self._take_consent_token(token, "claude_correct", course):
+            return {"ok": False, "reason": CONSENT_UNCONFIRMED, "error": CONSENT_UNCONFIRMED, "needs_confirm": True}
+        return self._backend.correct_allow(course)
 
     def lab_set(self, name, on):
         return self._backend.lab_set(str(name), bool(on))
@@ -1044,7 +1060,7 @@ class Api:
     # One native dialog names every course; the consent is still stored per course, for those courses only.
     # It is not a standing consent: a course added later is asked again. Only the text-only, per-course providers
     # whose cards have the button take it (eTL announcements since D-077); audio providers keep one dialog per course.
-    MANY_PROVIDERS = ("ai_app_link", "codex_notices", "codex_etl_notices")
+    MANY_PROVIDERS = ("ai_app_link", "codex_notices", "codex_etl_notices", "claude_correct")
     MANY_MAX = 200
 
     @staticmethod
@@ -1107,6 +1123,9 @@ class Api:
 
     def etl_notices_allow_all(self, courses, token=None):
         return self._allow_many("codex_etl_notices", courses, token, self._backend.etl_notices_allow_many)
+
+    def correct_allow_all(self, courses, token=None):
+        return self._allow_many("claude_correct", courses, token, self._backend.correct_allow_many)
 
     # ---------- every course's recording permission at once (settings › 녹음·전사, user 2026-11-25). Setting all to
     # 허락함 or 강의계획서 허용 is the user stating that every lecturer allowed recording: one native dialog names the

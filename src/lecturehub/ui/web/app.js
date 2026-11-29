@@ -967,14 +967,16 @@
       }); flush();
       const blocks = placed.map(({ c, lane, lanes }) => {
         const changed = ["보강", "시간변경", "대체"].includes(c.kind), cancelled = c.kind === "휴강";
-        const time = `${clock(c.start_ms)}–${clock(c.end_ms)}`, title = `${c.course} · ${time}${c.room ? " · " + c.room : ""} · ${c.kind || "정규"}${c.note ? " · " + c.note : ""}`;
-        return `<button class="week-class${cancelled ? " cancelled" : ""}${changed ? " changed" : ""}" data-course="${esc(c.course)}" title="${esc(title)}" style="--course-rgb:${weekColour(c.course)};top:${pct(c.start_ms)}%;height:${(c.end_ms - c.start_ms) / span * 100}%;left:${lane / lanes * 100}%;width:${100 / lanes}%">` +
-          `<strong>${esc(c.course)}</strong>${cancelled || changed ? `<span class="week-kind">${esc(c.kind)}${c.room ? ` · ${esc(c.room)}` : ""}</span>` : ""}<small class="week-time">${esc(time)}</small>${c.room && !(cancelled || changed) ? `<small class="week-room">${esc(c.room)}</small>` : ""}</button>`;
+        // a 휴강 found in class or in an eTL notice and not yet confirmed (user 2026-11-27)
+        const maybe = !cancelled && c.maybe_closed;
+        const time = `${clock(c.start_ms)}–${clock(c.end_ms)}`, where = [c.room, c.professor].filter(Boolean).join(" · "), title = `${c.course} · ${time}${where ? " · " + where : ""} · ${c.kind || "정규"}${c.note ? " · " + c.note : ""}${maybe ? " · 휴강일 수 있음(확정 전 후보: " + c.maybe_closed.title + ")" : ""}`;
+        return `<button class="week-class${cancelled ? " cancelled" : ""}${changed ? " changed" : ""}${maybe ? " maybe-closed" : ""}" data-course="${esc(c.course)}" title="${esc(title)}" style="--course-rgb:${weekColour(c.course)};top:${pct(c.start_ms)}%;height:${(c.end_ms - c.start_ms) / span * 100}%;left:${lane / lanes * 100}%;width:${100 / lanes}%">` +
+          `<strong>${esc(c.course)}</strong>${cancelled || changed ? `<span class="week-kind">${esc(c.kind)}</span>` : maybe ? `<span class="week-kind">휴강일 수 있음</span>` : ""}<small class="week-time">${esc(time)}</small>${where ? `<small class="week-room">${esc(where)}</small>` : ""}</button>`;
       }).join("");
       const now = d.date === r.date && r.now_ms >= r.start_ms && r.now_ms < r.end_ms ? `<div class="week-now" style="top:${pct(r.now_ms)}%" title="현재 ${esc(clock(r.now_ms))}"></div>` : "";
       return `<div class="week-day${d.date === r.date ? " is-today" : ""}" data-week-day="${esc(d.date)}">${ticks.map((t) => `<i class="week-rule" style="top:${pct(t)}%"></i>`).join("")}${blocks}${now}</div>`;
     }).join("");
-    return `<div class="week-scroll"><div class="week-grid" data-hours="${span / 3600000}" style="--week-days:${days.length};--week-height:${Math.max(200, span / 3600000 * WEEK_HOUR_PX)}px"><div class="week-corner">시간</div>${heads}<div class="week-axis">${ticks.map((t) => `<span style="top:${pct(t)}%">${esc(clock(t))}</span>`).join("")}</div>${columns}</div>` +
+    return `<div class="week-scroll"><div class="week-grid" data-hours="${span / 3600000}" style="--week-days:${days.length};--week-height:${Math.max(200, span / 3600000 * WEEK_HOUR_PX)}px"><div class="week-corner">시간</div>${heads}<div class="week-axis">${ticks.map((t) => `<span style="top:${pct(t)}%">${esc(String(Number(clock(t).slice(0, 2))))}</span>`).join("")}</div>${columns}</div>` +
       (days.every((d) => !d.classes.length) ? `<p class="hint week-empty">이 주에는 등록된 수업이 없습니다.</p>` : "") + `</div>`;
   }
   function todayCard(r) {
@@ -1003,19 +1005,25 @@
       `<section><h4${dues.length ? ` class="urgent"` : ""}>D-DAY 마감</h4>${dues.map((e) => event(e, false)).join("") || `<p class="hint">남은 마감이 없습니다</p>`}</section>` +
       `<section><h4>7일 내 시험·퀴즈</h4>${exams.map((e) => event(e, true)).join("") || `<p class="hint">예정된 시험이 없습니다</p>`}</section>`;
   }
-  /* The whole week's hour range is shown without scrolling when the card has room for it: between 30px (a 75-minute
-     class still holds its name and time) and 44px an hour; only a longer day scrolls inside the card. */
+  /* The week uses the card's height (user 2026-11-29: at 44px the hours sat squeezed above a blank half). Between 30px (a 75-minute
+     class still holds its name and time) and 96px an hour; only a longer day scrolls inside the card. */
   function fitWeek() {
     const card = $("todayCard"), scroll = card && card.querySelector ? card.querySelector(".week-scroll") : null;
     const grid = scroll && scroll.querySelector(".week-grid");
     if (!grid || !scroll.clientHeight) return;
     const hours = Number(grid.dataset.hours) || 0, head = grid.querySelector(".week-day-head");
     if (!hours) return;
-    const room = scroll.clientHeight - (head ? head.offsetHeight : 0) - 16;
-    const px = Math.max(30, Math.min(44, room / hours));
+    const room = scroll.clientHeight - (head ? head.offsetHeight : 0) - 20;
+    const px = Math.max(30, Math.min(112, room / hours));
     grid.style.setProperty("--week-height", `${Math.max(180, Math.round(hours * px))}px`);
   }
   if (typeof window !== "undefined" && window.addEventListener) window.addEventListener("resize", () => { try { fitWeek(); } catch (err) { /* layout only */ } });
+  // the card also shrinks without a window resize, e.g. when the "확인할 일정 후보" line appears under it after the week
+  function watchWeekSize() {
+    const card = $("todayCard");
+    if (typeof ResizeObserver === "undefined" || !card) return;
+    new ResizeObserver(() => { try { fitWeek(); } catch (err) { /* layout only */ } }).observe(card);
+  }
   async function refreshTodayCard() {
     if (ui.view !== "home") return;
     const request = ui.todayRequest = (ui.todayRequest || 0) + 1;
@@ -1071,12 +1079,12 @@
     $("homeWeek").hidden = H.year === now.getFullYear() && H.month === now.getMonth() + 1;
     $("homeTitle").textContent = `${H.year}년 ${H.month}월`;
     if (!r.ok) { $("homeGrid").innerHTML = `<div class="hint">달력을 열 수 없습니다: ${esc(r.error)}</div>`; $("homeCandidates").hidden = true; renderTodo(null); return; }
-    const first = new Date(H.year, H.month - 1, 1), lead = (first.getDay() + 6) % 7;
+    const first = new Date(H.year, H.month - 1, 1), lead = first.getDay();  // Sunday first (user 2026-11-27)
     const days = [...Array(new Date(H.year, H.month, 0).getDate())].map((_, i) => new Date(H.year, H.month - 1, i + 1));
     $("home").style.setProperty("--month-min", `${Math.ceil((lead + days.length) / 7) * 32 + 144}px`);
     const byDay = {}; r.events.forEach((e) => { (byDay[e.date] = byDay[e.date] || []).push(e); });
     const exc = {}; r.exceptions.forEach((e) => { (exc[e.date] = exc[e.date] || []).push(e); });
-    let html = "월화수목금토일".split("").map((d) => `<div class="dow">${d}</div>`).join("") + "<div></div>".repeat(lead);
+    let html = "일월화수목금토".split("").map((d) => `<div class="dow">${d}</div>`).join("") + "<div></div>".repeat(lead);
     days.forEach((day, i) => {
       const iso = isoOf(day), d = day.getDate(), list = byDay[iso] || [];
       const label = `${d}`;
@@ -1100,9 +1108,11 @@
     // closures today: confirmed on the calendar (whole day) or a registered 휴강 exception
     const closed = (folder) => r && (r.events.some((e) => e.kind === "closure" && e.date === todayIso && e.date_precision === "day" && (!e.course || e.course === folder)) ||
       r.exceptions.some((e) => e.date === todayIso && e.kind === "휴강" && (!e.course_id || e.course === folder)));
+    // a 휴강 candidate for today, not confirmed yet (user 2026-11-27): said, not shown as a closure
+    const maybeClosed = (folder) => r && (r.candidates || []).some((e) => e.kind === "closure" && e.date === todayIso && (!e.course || e.course === folder));
     const classes = ui.info.today.map((s) => {
       const L = lectures[s.folder], [h, m] = s.start.split(":").map(Number), started = mins >= h * 60 + m;
-      const st = L ? (L.reviewable ? "복습 가능" : "녹음됨") : closed(s.folder) ? "휴강" : started ? "지금·지난 수업" : "예정";
+      const st = L ? (L.reviewable ? "복습 가능" : "녹음됨") : closed(s.folder) ? "휴강" : maybeClosed(s.folder) ? "휴강일 수 있음" : started ? "지금·지난 수업" : "예정";
       return `<div class="td" ${L ? `data-lecture="${L.id}"` : `data-course="${esc(s.folder)}"`}><span class="when num">${esc(s.start)}</span><span class="what">${esc(s.folder)}</span><span class="st">${st}</span></div>`;
     }).join("");
     const soon = r ? r.upcoming.filter((e) => e.d_day >= 0 && e.d_day <= 21) : [];
@@ -2571,12 +2581,12 @@
         return;
       }
       const first = new Date(state.year, state.month - 1, 1), days = new Date(state.year, state.month, 0).getDate();
-      const lead = (first.getDay() + 6) % 7;  // Monday first
+      const lead = first.getDay();  // Sunday first (user 2026-11-27: "일월화수목금토 순으로")
       const byDay = {};
       r.events.forEach((e) => { (byDay[e.date] = byDay[e.date] || []).push(e); });
       const exc = {};
       r.exceptions.forEach((e) => { (exc[e.date] = exc[e.date] || []).push(e); });
-      let html = "월화수목금토일".split("").map((d) => `<div class="dow">${d}</div>`).join("") + "<div></div>".repeat(lead);
+      let html = "일월화수목금토".split("").map((d) => `<div class="dow">${d}</div>`).join("") + "<div></div>".repeat(lead);
       for (let d = 1; d <= days; d++) {
         const iso = `${state.year}-${String(state.month).padStart(2, "0")}-${String(d).padStart(2, "0")}`;
         const items = (byDay[iso] || []).slice(0, 3).map((e) => `<div class="${evClass(e)}" data-edit="${e.id}" title="${esc(e.title + (evMissing(e) ? " — 누락(eTL에서 아직 안 냄)" : "") + (e.date_precision === "approx" ? " — 날짜는 대략" : "") + (e.note ? " — " + e.note : ""))}">${e.start_ms !== null ? hhmm(e.start_ms) + " " : ""}${e.course ? esc(e.course) + " " : ""}${esc(evLabel(e))}</div>`).join("");
@@ -2919,6 +2929,7 @@
     $("homeCandidates").onclick = () => openCalendar(ui.home.year, ui.home.month);
     $("homeAdd").onclick = () => openCalendar(ui.home.year, ui.home.month, { day: ui.info.today_iso });
     $("todayCard").addEventListener("click", todayCardClick);
+    watchWeekSize();
     document.querySelectorAll(".home-month [data-home-mode]").forEach((b) => { b.onclick = () => setHomeMode(b.dataset.homeMode); });
     $("liveBody").addEventListener("click", (e) => { if ($("c-live").classList.contains("day-view")) todayCardClick(e); });
     $("homeGrid").addEventListener("click", (e) => {
@@ -3234,8 +3245,9 @@
   const ed = (k) => !(ui.info && ui.info.edition && ui.info.edition[k] === false);  // public edition: no mai / qa
 
   function applyLabs() {
-    // the public edition has no 질의응답 and no 자막 buttons (user 2026-11-14); the owner's app keeps both
-    [["qaBtn", "qa"], ["capBtn", "captions"], ["maiHint", "mai"]].forEach(([id, k]) => { const el = $(id); if (el && !ed(k)) { el.hidden = true; el.style.display = "none"; } });
+    // the public edition has no 질의응답 and no 자막 buttons (user 2026-11-14); the owner's app keeps both.
+    // index.html starts them hidden: this is what shows them, so it runs only after ui.info has arrived.
+    [["qaBtn", "qa"], ["capBtn", "captions"], ["maiHint", "mai"]].forEach(([id, k]) => { const el = $(id); if (el) el.hidden = !ed(k); });
     const labs = (ui.info && ui.info.labs) || {}, feats = (ui.info && ui.info.features) || {};
     const rules = [];  // the 암기장 button is gone (user 2026-11-25)
     rules.forEach(([id, lab, feat]) => {
@@ -3303,7 +3315,7 @@
      opening come back to the same place. */
   const SETTINGS_GROUPS = [
     { id: "basic", label: "기본", icon: "sliders", sections: ["appearance", "timetable", "layout", "alerts"] },
-    { id: "record", label: "녹음·전사", icon: "mic", sections: ["permission", "cleanup", "live"] },
+    { id: "record", label: "녹음·전사", icon: "mic", sections: ["permission", "cleanup", "live", "correct"] },
     { id: "ai", label: "AI", icon: "spark", sections: ["ai_engine", "notices", "ailink"] },
     { id: "connect", label: "연결", icon: "link", sections: ["keys", "tools", "features"] },
     { id: "consent", label: "동의", icon: "shield", sections: ["consents"] },
@@ -3353,6 +3365,8 @@
       allow: (names, token) => api.notices_allow_all(names, token) },
     etlnotices: { kind: "check", provider: "codex_etl_notices", rows: (s) => (s.notices && s.notices.etl_courses) || [],
       allow: (names, token) => api.etl_notices_allow_all(names, token) },
+    correct: { kind: "check", provider: "claude_correct", rows: (s) => (s.correct && s.correct.courses) || [],
+      allow: (names, token) => api.correct_allow_all(names, token) },
     permission: { kind: "state", rows: (s) => (s.permissions && s.permissions.courses) || [], states: (s) => (s.permissions && s.permissions.states) || {},
       confirm: ["allowed", "syllabus"] },  // the user says every lecturer allowed it: asked once in a native dialog
   };
@@ -3434,6 +3448,21 @@
     }
     return `<h5>수업 중 공지 찾기</h5><label class="dlg-check"><input type="checkbox" data-notices${N.on ? " checked" : ""}> 전사 글에서 휴강·시험·과제 공지를 찾아 알려 주기</label>
           <p><small>${text}</small></p>${pick}${more}`;
+  }
+
+  /* transcript correction (D-090): the way of sending, what goes out, and the courses allowed one by one (each
+     stored only through the native consent dialog). The words follow transcription/correct.py. */
+  function correctSection(C) {
+    const items = (C.courses || []).map((c) => `<label class="dlg-check"><input type="checkbox" data-correct-course="${esc(c.course)}"${c.allowed ? " checked" : ""}> ${esc(c.course)}</label>`);
+    const courses = items.length ? foldList("correct-courses", items, "하나씩 고르기", { wrap: "ailink-courses" }) : "<small>시간표에 과목을 먼저 추가하세요.</small>";
+    const pickPart = C.standing
+      ? "<small>모든 과목을 허용해 둔 상태입니다. 거두려면 '동의' 칸에서 철회하세요.</small>"
+      : `<div class="pick-head"><b>교정할 과목</b>${items.length ? pickAll("correct", { correct: C }) : ""}</div>${courses}<small>체크할 때 무엇이 가는지 확인 창이 뜹니다. 체크를 풀면 다음 전사부터 보내지 않습니다.</small>`;
+    const state = C.backend !== "off" && C.problem ? `<p class="err">${esc(C.problem)}</p>` : "";
+    return `<h5>전사 교정</h5><p><small>Google 전사가 끝나면, 허용한 과목의 전사 글을 강의자료 글과 함께 Claude Sonnet(Anthropic)으로 보내 잘못 들린 말을 고칩니다. 고친 사본 '(교정)'을 사용본으로 쓰고, 원본 전사는 그대로 둡니다. 애매한 곳은 파일 맨 아래에 적습니다. 소리는 보내지 않습니다.</small></p>
+      <label class="permission-row">보내는 방식<select data-correct-backend>${Object.entries(C.choices || {}).map(([k, v]) => `<option value="${k}"${C.backend === k ? " selected" : ""}>${esc(v)}</option>`).join("")}</select></label>
+      <small>Claude Code는 내 Claude 구독으로, Anthropic API는 '연결'에 넣은 키로 보냅니다(사용량에 따라 요금이 나옵니다).</small>${state}
+      ${pickPart}`;
   }
 
   /* settings › 기본 › 알림: one switch per kind of eTL change (D-077), all on until turned off */
@@ -3553,6 +3582,7 @@
       s.layout = await api.folder_layout_get();
       s.cleanup = await api.audio_cleanup_get();
       s.live = await api.live_engine_get();
+      s.correct = api.correct_backend_get ? await api.correct_backend_get() : null;
       s.about = await api.about();
       s.consents = await api.consent_list();
       s.ailink = await api.ai_link_status();
@@ -3598,6 +3628,7 @@
           (permissionRows.length ? `<div class="pick-head"><b>과목 ${permissionRows.length}개</b>${pickAll("permission", s)}</div>${foldList("permission", permissionRows, "하나씩 고르기")}` : "<small>시간표에 과목을 먼저 추가하세요.</small>"),
         cleanup: () => `<h5>녹음 자동 정리</h5>${cleanupRow(s.cleanup)}`,
         live: () => s.live ? `<h5>실시간 전사 엔진</h5><p>녹음 전사는 Groq(Whisper)와 Google(Gemini)의 무료 사용 한도 안에서 씁니다. 상단 전사 상태를 누르면 이 앱이 계산한 남은 양을 봅니다.</p><label class="permission-row">실시간 전사<select data-live-engine>${Object.entries(s.live.choices).map(([k, v]) => `<option value="${k}"${s.live.engine === k ? " selected" : ""}>${esc(v)}</option>`).join("")}</select></label><small>다음에 실시간 전사를 켤 때부터 적용됩니다. Chirp 3은 Google Cloud CLI 로그인과 프로젝트가 필요합니다.</small>` : "",
+        correct: () => s.correct && s.correct.ok ? correctSection(s.correct) : "",
         ai_engine: () => `<h5>AI 엔진</h5><p>Codex는 내 ChatGPT(Edu) 계정 한도 안에서 정리본과 수업 중 공지를 찾고 AI 앱을 연결합니다. 앱에서 별도 결제를 설정하지 않습니다. 녹음 전사는 Google/Groq 연결을 씁니다.</p>
           ${[["default", "기본"], ["notes", "정리본·HTML 도우미"]].map(([key,label]) => `<label class="permission-row">${label}<select data-ai-feature="${key}">${(key === "default" ? [] : [["inherit", "기본값 따름"]]).concat(Object.entries(s.ai.choices)).map(([k,v]) => `<option value="${k}"${(s.ai.settings[key] || (key === "default" ? "codex" : "inherit")) === k ? " selected" : ""}>${esc(v)}</option>`).join("")}</select></label>`).join("")}
           ${s.ai.env_override ? `<small>환경 변수로 엔진이 고정되어 있습니다.</small>` : ""}`,
@@ -3741,6 +3772,23 @@
         } else {
           r = await api.consent_revoke("ai_app_link", course);
           toast(r.ok ? `${course}: 더는 AI 앱에 건네지 않습니다(다음 요청부터)` : r.error);
+        }
+        await load(); return;
+      }
+      if (e.target.matches("[data-correct-backend]")) { const r = await api.correct_backend_set(e.target.value); toast(r.ok ? "전사 교정 방식을 바꿨습니다 · 다음 전사부터" : r.error); await load(); return; }
+      const correctCourse = e.target.closest("[data-correct-course]");
+      if (correctCourse) {
+        const course = correctCourse.dataset.correctCourse;
+        let r;
+        if (correctCourse.checked) {  // stored only with the native dialog's one-time token (like every other consent)
+          const q = await api.consent_confirm("claude_correct", course);
+          if (!q.ok) { toast(q.error); await load(); return; }
+          if (!q.yes) { await load(); return; }
+          r = await api.correct_allow(course, q.token);
+          toast(r.ok ? `${course}: 다음 Google 전사부터 교정합니다` : r.error);
+        } else {
+          r = await api.consent_revoke("claude_correct", course);
+          toast(r.ok ? `${course}: 전사 교정에 더는 보내지 않습니다` : r.error);
         }
         await load(); return;
       }
@@ -3902,7 +3950,7 @@
     return `<div class="courses">${courses.map((c, i) => `<div class="crs" data-i="${i}">
       <input class="ask cname" placeholder="과목 이름" value="${esc(c.name)}" data-folder="${esc(c.folder || "")}">
       ${c.slots.map((s, j) => `<span class="slot" data-j="${j}"><select class="sday">${TT_DAYS.map((d) => `<option${d === s.day ? " selected" : ""}>${d}</option>`).join("")}</select>
-        <input class="ask short sstart" value="${esc(s.start)}" size="5"> ~ <input class="ask short send" value="${esc(s.end)}" size="5"><button class="ghost" data-tt="unslot" data-i="${i}" data-j="${j}" title="이 시간 빼기">×</button></span>`).join("")}
+        <input class="ask short sstart" value="${esc(s.start)}" size="5"> ~ <input class="ask short send" value="${esc(s.end)}" size="5"> <input class="ask short sroom" value="${esc(s.room || "")}" size="9" maxlength="40" placeholder="강의실"> <input class="ask short sprof" value="${esc(s.professor || "")}" size="7" maxlength="40" placeholder="교수"><button class="ghost" data-tt="unslot" data-i="${i}" data-j="${j}" title="이 시간 빼기">×</button></span>`).join("")}
       <button class="ghost" data-tt="slot" data-i="${i}">+ 다른 요일·시간</button><button class="ghost" data-tt="del" data-i="${i}">삭제</button></div>`).join("")}</div>
       <button class="ghost" data-tt="add">+ 과목 추가</button>`;
   }
@@ -3910,7 +3958,7 @@
     return [...box.querySelectorAll(".crs")].map((c) => {
       const name = c.querySelector(".cname");
       return { name: name.value.trim(), folder: name.dataset.folder || "",
-        slots: [...c.querySelectorAll(".slot")].map((s) => ({ day: s.querySelector(".sday").value, start: s.querySelector(".sstart").value.trim(), end: s.querySelector(".send").value.trim() })) };
+        slots: [...c.querySelectorAll(".slot")].map((s) => ({ day: s.querySelector(".sday").value, start: s.querySelector(".sstart").value.trim(), end: s.querySelector(".send").value.trim(), room: s.querySelector(".sroom").value.trim(), professor: s.querySelector(".sprof").value.trim() })) };
     });
   }
   function openTimetable() {
@@ -4034,7 +4082,7 @@
           <div class="courses">${st.courses.map((c, i) => `<div class="crs" data-i="${i}">
             <input class="ask cname" placeholder="과목 이름" value="${esc(c.name)}">
             ${c.slots.map((s, j) => `<span class="slot" data-j="${j}"><select class="sday">${days.map((d) => `<option${d === s.day ? " selected" : ""}>${d}</option>`).join("")}</select>
-              <input class="ask short sstart" value="${esc(s.start)}" size="5"> ~ <input class="ask short send" value="${esc(s.end)}" size="5"></span>`).join("")}
+              <input class="ask short sstart" value="${esc(s.start)}" size="5"> ~ <input class="ask short send" value="${esc(s.end)}" size="5"> <input class="ask short sroom" value="${esc(s.room || "")}" size="9" maxlength="40" placeholder="강의실"> <input class="ask short sprof" value="${esc(s.professor || "")}" size="7" maxlength="40" placeholder="교수"></span>`).join("")}
             <button class="ghost" data-act="slot" data-i="${i}">+ 다른 요일·시간</button><button class="ghost" data-act="del" data-i="${i}">삭제</button></div>`).join("")}</div>
           <button class="ghost" data-act="add">+ 과목 추가</button>`;
         if (st.step === 3) {
@@ -4113,7 +4161,7 @@
           st.termStart = scrim.querySelector("#su-start").value; st.termEnd = scrim.querySelector("#su-end").value;
           st.courses =[...scrim.querySelectorAll(".crs")].map((c) => ({
             name: c.querySelector(".cname").value.trim(),
-            slots: [...c.querySelectorAll(".slot")].map((s) => ({ day: s.querySelector(".sday").value, start: s.querySelector(".sstart").value.trim(), end: s.querySelector(".send").value.trim() })),
+            slots: [...c.querySelectorAll(".slot")].map((s) => ({ day: s.querySelector(".sday").value, start: s.querySelector(".sstart").value.trim(), end: s.querySelector(".send").value.trim(), room: s.querySelector(".sroom").value.trim(), professor: s.querySelector(".sprof").value.trim() })),
           }));
         }
       }

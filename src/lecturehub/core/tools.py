@@ -21,7 +21,7 @@ TOOLS: dict[str, dict] = {
               "required": False,
               "hint": "npm install -g @openai/codex 후 codex login (학교 ChatGPT Edu 계정)",
               "help_url": "https://developers.openai.com/codex/cli"},
-    "claude": {"label": "Claude Code", "needed_for": "정리본 만들기(호환 엔진)", "required": False,
+    "claude": {"label": "Claude Code", "needed_for": "정리본 만들기(호환 엔진), 전사 교정", "required": False,
                "hint": "설치 안내를 따른 뒤 claude 를 한 번 실행해 로그인합니다",
                "help_url": "https://claude.com/claude-code"},
     "gcloud": {"label": "Google Cloud CLI", "needed_for": "실시간 자막(Chirp)", "required": False,

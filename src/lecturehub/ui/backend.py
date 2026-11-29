@@ -355,6 +355,7 @@ class Backend:
         self.timetable_path = timetable or self.root / "시간표.csv"
         self.courses = load_courses(self.timetable_path, self.root)
         self._lock = threading.RLock()
+        self._correcting: set[str] = set()  # transcript ids being corrected now
         self._state: dict = {"phase": "idle", "probe": None, "status": None, "summary": None,
                              "bookmarks": [], "error": None, "attached": False, "transcription": None,
                              "link": None, "mai": None, "library_version": 0}
@@ -925,7 +926,7 @@ class Backend:
                       "google_live": "Google · 실시간 자막", "mai_playground": "Microsoft · MAI 전사",
                       "codex_note": "OpenAI Codex · 정리본", "codex_notices": "OpenAI Codex · 수업 중 공지 찾기",
                       "codex_etl_notices": "OpenAI Codex · eTL 공지에서 일정 찾기",
-                      "claude_note": "Anthropic · 정리본",
+                      "claude_note": "Anthropic · 정리본", "claude_correct": "Anthropic · 전사 교정",
                       "claude_qa": "Anthropic · 질의응답 도우미", "ai_app_link": "AI 앱 연결 · 내가 연결한 AI 앱",
                       # the assignment helper was removed (2026-11-22); an old consent still shows so it can be taken back
                       "claude_assignment": "Anthropic · 과제 도우미(없어진 기능)"}
@@ -2557,6 +2558,83 @@ class Backend:
             return
         if any(r.get("state") == "registered" and not r.get("already") for r in results):
             self._bump_library()
+        for r in results:
+            if r.get("state") == "registered" and not r.get("already") and r.get("engine") == "gemini_transcribe":
+                self._maybe_correct(r.get("transcript_id"))
+
+    def _maybe_correct(self, transcript_id: str | None) -> None:
+        """A new Google transcript → a Sonnet-corrected copy beside it (user 2026-11-28), when 설정 has it on and
+        the course's consent is stored. Text only and remote, so it may run during class (below normal)."""
+        from lecturehub.core import settings
+
+        backend = settings.correct_backend()
+        if not transcript_id or backend == "off":
+            return
+        with self._lock:
+            busy = self._correcting
+            if transcript_id in busy:
+                return
+            busy.add(transcript_id)
+
+        def work():
+            try:
+                process = spawn([self.python, "-m", "lecturehub", "lecture", "correct", "--transcript", transcript_id,
+                                 "--backend", backend, "--auto", "--root", str(self.root)],
+                                stdout=subprocess.DEVNULL, below_normal=True)
+                process.wait()
+                if process.returncode == 0:
+                    self._bump_library()
+            except OSError:
+                applog.swallowed("전사 교정 시작")
+            finally:
+                with self._lock:
+                    busy.discard(transcript_id)
+
+        threading.Thread(target=work, daemon=True).start()
+
+    # 전사 교정 방식 (user 2026-11-28): Claude Code(cli) or the Anthropic API, or off
+    def correct_backend_get(self) -> dict:
+        """The way of sending, the courses and whether each may go to Anthropic, and what still stops it."""
+        from lecturehub.core import claude_code, connections, settings
+        from lecturehub.transcription.consent import ConsentStore
+
+        backend = settings.correct_backend()
+        problem = ""
+        if backend == "cli" and not claude_code.find_claude():
+            problem = "이 PC에서 Claude Code를 찾지 못했습니다. 설치하고 로그인한 뒤에 교정합니다."
+        elif backend == "api" and not connections.key_for("anthropic"):
+            problem = "Anthropic API 키가 없습니다. '연결 › 계정 연결'에서 넣으세요."
+        courses, standing = [], False
+        if not self.needs_setup:
+            store = ConsentStore(self.root / "_lecturehub" / "consent.json")
+            courses = [{"course": c, "allowed": store.granted("claude_correct", c)} for c in self._ai_link_courses()]
+            standing = any(r["provider"] == "claude_correct" and r["all_courses"] for r in store.listing())
+        return {"ok": True, "backend": backend, "choices": settings.CORRECT_BACKENDS, "courses": courses,
+                "problem": problem, "standing": standing}  # standing: D-062, never in the public edition
+
+    def correct_allow(self, course: str) -> dict:
+        """Only through ``Api.correct_allow`` (native dialog token)."""
+        error = self._grant_many("claude_correct", [course])
+        if error:
+            return {"ok": False, "error": error}
+        applog.LOG.info("전사 교정: 과목 하나를 허용함")
+        return self.correct_backend_get()
+
+    def correct_allow_many(self, courses: list[str]) -> dict:
+        """Only through ``Api.correct_allow_all`` (the token of the dialog that named these courses)."""
+        error = self._grant_many("claude_correct", list(courses))
+        if error:
+            return {"ok": False, "error": error}
+        applog.LOG.info("전사 교정: 과목 %d개를 허용함", len(courses))
+        return self.correct_backend_get()
+
+    def correct_backend_set(self, backend: str) -> dict:
+        from lecturehub.core import settings
+
+        try:
+            return {"ok": True, "backend": settings.set_correct_backend(str(backend))}
+        except ValueError as exc:
+            return {"ok": False, "error": str(exc)}
 
     def resume_jobs(self) -> list[str]:
         """At app start: register finished jobs, resume jobs whose quota wait is over or that stopped midway."""

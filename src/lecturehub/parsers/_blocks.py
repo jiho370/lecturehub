@@ -19,6 +19,9 @@ MAI_INLINE = re.compile(rf"^\s*(?P<time>{TIMESTAMP})[ \t]+(?:Speaker\s+(?P<long>
 
 # Bumped when a fix changes parse results of existing files (K1: 2026-09-29).
 PARSER_VERSION = 2
+# A Sonnet-corrected transcript (transcription/correct.py, 2026-11-28) lists its unsure corrections under this line:
+# notes about the transcript, not speech, so reading stops here.
+NOTES_MARKER = "==== 교정 주석 ===="
 
 
 def timestamp_line(line: str) -> re.Match | None:
@@ -54,6 +57,8 @@ def parse_blocks(text: str, *, engine: str) -> list[TranscriptSegment]:
             segments.append(TranscriptSegment(start_ms, None, speaker, "\n".join(body).strip()))
 
     for line_number, raw_line in enumerate(text.lstrip("\ufeff").splitlines(), 1):
+        if raw_line.strip() == NOTES_MARKER:
+            break
         line = raw_line
         line_speaker: str | None = None
         if engine == "mai":

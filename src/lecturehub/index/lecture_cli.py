@@ -309,4 +309,54 @@ def register(app: typer.Typer) -> None:
             _fail(exc)
         typer.echo(json.dumps(results, ensure_ascii=False))
 
+    @lecture_app.command("correct")
+    def correct(
+        transcript: str = typer.Option(..., "--transcript", help="교정할 전사본 id(Transcript)"),
+        backend: str | None = typer.Option(None, "--backend", help="cli(Claude Code) | api(Anthropic API). 기본: 설정"),
+        model: str | None = typer.Option(None, "--model", help="기본: cli는 sonnet, api는 claude-sonnet-5-5"),
+        auto: bool = typer.Option(False, "--auto", hidden=True, help="앱이 부름: 동의가 없으면 묻지 않고 그만둠"),
+        again: bool = typer.Option(False, "--again", help="이미 교정한 전사본도 다시 교정"),
+        root: RootOption = Path("."),
+    ) -> None:
+        """전사본을 강의자료와 함께 Claude Sonnet으로 교정해 새 전사본 '(교정)'으로 저장·등록(원본은 그대로). JSON 한 줄."""
+        import json
+        import time
+
+        from lecturehub.core import settings
+        from lecturehub.transcription import cli as tcli
+        from lecturehub.transcription.consent import ConsentStore, ensure_consent, named
+        from lecturehub.transcription.correct import CorrectionError
+        from lecturehub.transcription.store import app_dir, ensure_inside
+
+        from . import correct_job
+
+        backend = backend or settings.correct_backend()
+        if backend == "off":
+            typer.echo(json.dumps({"state": "off"}))
+            return
+        if backend not in ("cli", "api"):
+            _fail(ValueError("교정 방식은 cli 또는 api입니다."))
+        if tcli._recording_in_progress(root):  # text only and remote, but keep the machine quiet (D-063)
+            tcli._lower_priority()
+        try:
+            with _library(root) as connection:
+                row = connection.execute("SELECT c.folder_name FROM Transcript t JOIN Lecture l ON l.id = t.lecture_id "
+                                         "JOIN Course c ON c.id = l.course_id WHERE t.id = ?", (transcript,)).fetchone()
+                course = row[0] if row else ""
+                store = ConsentStore(ensure_inside(app_dir(root) / "consent.json", root))
+                if not store.granted("claude_correct", course):
+                    if auto or not named(course):
+                        typer.echo(json.dumps({"state": "no_consent", "course": course}, ensure_ascii=False))
+                        raise typer.Exit(2)
+                    if not ensure_consent(store, "claude_correct", course, tcli._confirm,
+                                          int(time.time() * 1000)):
+                        typer.echo("동의하지 않아 보내지 않았습니다.", err=True)
+                        raise typer.Exit(1)
+                result = correct_job.run(connection, Path(root), transcript, backend=backend, model=model,
+                                         again=again, log=lambda m: typer.echo(m, err=True))
+                connection.commit()
+        except (OSError, ValueError, sqlite3.Error, CorrectionError) as exc:
+            _fail(exc)
+        typer.echo(json.dumps(result, ensure_ascii=False, default=str))
+
     app.add_typer(lecture_app, name="lecture")

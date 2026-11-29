@@ -64,24 +64,45 @@ class Library:
         from dataclasses import asdict
         from datetime import timedelta
 
+        from lecturehub.core import timetable
         from lecturehub.index import reminders, schedule
 
         monday = now.date() - timedelta(days=now.weekday()) + timedelta(weeks=int(offset))
         # reminders.items uses its clock's date for the calendar range. Anchor it
         # at this Monday so past days and browsed weeks use exactly the same rules.
         anchor = now.replace(year=monday.year, month=monday.month, day=monday.day, hour=0, minute=0, second=0, microsecond=0)
+        written = timetable.details(self.root)
+        professors = {key[0]: d["professor"] for key, d in written.items() if d.get("professor")}
         with closing(db.connect_readonly(self.path, timeout=0.05)) as connection:
             rows = reminders.items(connection, self.root, anchor)
+            folders = dict(connection.execute("SELECT id, folder_name FROM Course"))
             days = []
             for n in range(7):
                 day = monday + timedelta(days=n)
                 classes = [asdict(c) for c in schedule.daily_schedule(connection, day, include_cancelled=True)]
-                # Schedule has no room column. Only a literal labelled room in
-                # an exception note is known; never guess a room from prose.
+                # A regular (or cancelled) class has the room written in 시간표.csv; a changed one only a literal
+                # labelled room in its note. Never guess a room from prose, or the usual one for a moved class.
                 for c in classes:
                     room = re.search(r"(?:강의실|장소)\s*[:：]\s*([^;\n·]+)", c["note"])
                     if room:
                         c["room"] = room[1].strip()
+                    minutes = c["start_ms"] // 60_000
+                    folder = folders.get(c["course_id"])
+                    usual = written.get((folder, timetable.DAYS[day.weekday()], f"{minutes // 60:02d}:{minutes % 60:02d}"), {})
+                    if not room and c["kind"] in ("정규", "휴강") and usual.get("room"):
+                        c["room"] = usual["room"]
+                    professor = usual.get("professor") or professors.get(folder)
+                    if professor:
+                        c["professor"] = professor
+                # A 휴강 still waiting for [확정] marks the class "휴강일 수 있음" (user 2026-11-27: a closure found in
+                # class on 11/10 stayed a candidate, so the week showed the class as usual on the day)
+                maybe = connection.execute(
+                    "SELECT id, course_id, title FROM CalendarEvent WHERE status='candidate' AND kind='closure' "
+                    "AND date=? ORDER BY created_at", (day.isoformat(),)).fetchall()
+                for c in classes:
+                    hit = next((m for m in maybe if m[1] in (None, "", c["course_id"])), None)
+                    if hit and c["kind"] != "휴강":
+                        c["maybe_closed"] = {"event_id": hit[0], "title": hit[2]}
                 listed = [{**r, "at": r["at"].isoformat()} for r in rows if r["at"].date() == day]
                 if n < 5 or classes or listed:
                     days.append({"date": day.isoformat(), "classes": classes, "items": listed})

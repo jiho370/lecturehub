@@ -20,7 +20,8 @@ from pathlib import Path
 from lecturehub.core.ids import new_ulid
 
 FOLDER = "전사본"
-LABELS = {"gemini_transcribe": "", "whisper": " (Whisper)", "mai": " (MAI)", "clova": " (클로바)", "daglo": " (다글로)"}
+LABELS = {"gemini_transcribe": "", "whisper": " (Whisper)", "mai": " (MAI)", "clova": " (클로바)", "daglo": " (다글로)",
+          "corrected": " (교정)"}
 _MAI_RUN = re.compile(r" \(MAI( \d+)?\)")
 
 

@@ -152,7 +152,7 @@ DEFINITIONS = [
           "길면 next_offset으로 이어 읽으세요.", _schema({"offset": _OFFSET})),
     _tool("get_timetable", "시간표·한 주 일정",
           "허용한 과목의 정규 시간표와 개강·종강일, week_of가 든 주(월~일, 기본 이번 주)의 휴강·보강 반영 일정을 봅니다. "
-          "강의자 이름은 없고, 앱이 저장하지 않는 강의실은 null입니다. 길면 next_offset으로 이어 읽으세요.",
+          "강의자 이름은 없고, 시간표에 적지 않은 강의실은 null입니다. 길면 next_offset으로 이어 읽으세요.",
           _schema({"week_of": _DATE, "course": _COURSE, "offset": _OFFSET})),
     _tool("get_lecture_status", "회차·공지 처리 상태",
           "허용한 회차의 전사 엔진·사용본·구간 수·길이, 정리본 작성 주체, 연결 자료와 공지 읽기 시각·엔진·찾은 후보 및 "

@@ -133,14 +133,19 @@ def get_timetable(connection, gate, arguments):
     def allowed(cid):
         return gate.allows(cid) and (only is None or cid == only)
 
+    written = timetable.details(gate.root)  # the lecturer name in it is never sent to the AI app
+
+    def room(cid, weekday, start):
+        return written.get((gate.courses.get(cid), timetable.DAYS[weekday], tools._day_clock(start)), {}).get("room")
+
     weekly = [{"course": gate.name(cid), "day": timetable.DAYS[weekday], "weekday": weekday,
-               "start": tools._day_clock(start), "end": tools._day_clock(end), "room": None}
+               "start": tools._day_clock(start), "end": tools._day_clock(end), "room": room(cid, weekday, start)}
               for cid, weekday, start, end in connection.execute(
                   "SELECT course_id, weekday, start, end FROM Schedule ORDER BY weekday, start, course_id")
               if allowed(cid)]
     actual = [{"course": gate.name(item.course_id), "date": item.date, "day": timetable.DAYS[d.weekday()],
                "start": tools._day_clock(item.start_ms), "end": tools._day_clock(item.end_ms),
-               "kind": item.kind, "room": None}
+               "kind": item.kind, "room": room(item.course_id, d.weekday(), item.start_ms) if item.kind == "정규" else None}
               for d in days for item in schedule.daily_schedule(connection, d) if allowed(item.course_id)]
     # Explicit cancellations are useful even on days with no remaining classes. Never pass free-form notes.
     exceptions = [{"course": gate.name(cid), "date": on, "kind": kind}
@@ -149,7 +154,7 @@ def get_timetable(connection, gate, arguments):
                       "ORDER BY date, course_id, kind", (days[0].isoformat(), days[-1].isoformat())) if allowed(cid)]
     return _sections({"week_of": monday.isoformat(), "week_end": days[-1].isoformat(),
                       "days": [d.isoformat() for d in days], "term": timetable.load_term(gate.root),
-                      "room_note": "앱 시간표에 강의실 정보가 저장되어 있지 않습니다."},
+                      "room_note": "강의실은 시간표에 적은 정규 수업에만 있습니다."},
                      {"weekly": weekly, "schedule": actual, "exceptions": exceptions}, arguments)
 
 

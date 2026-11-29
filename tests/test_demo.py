@@ -63,7 +63,7 @@ def test_trial_110_showcase_has_quotes_submissions_week_and_real_undo(tmp_path):
     week = lib.week_view(now)
     classes = [c for d in week["days"] for c in d["classes"]]
     assert {"휴강", "보강"} <= {c["kind"] for c in classes}
-    assert len({c["course"] for c in classes}) == 3
+    assert {c["course"] for c in classes} == {row[0] for row in demo.TIMETABLE}
     today = lib.today_briefing(now)
     assert today["ok"]
     calendar = lib.calendar(now.year, now.month, now.date())
@@ -88,7 +88,7 @@ def test_trial_110_showcase_has_quotes_submissions_week_and_real_undo(tmp_path):
     assert any(c.get("room") == "301호" for c in classes if c["kind"] == "보강")
     assert {r["tool"] for r in rows} == {"add_calendar_event", "save_note", "add_schedule_change", "request_notice_rescan"}
     with closing(db.connect(dest / "_lecturehub" / "lecturehub.sqlite")) as c:
-        assert {r[0] for r in c.execute("SELECT folder_name FROM Course")} == set(demo.COURSES)
+        assert {r[0] for r in c.execute("SELECT folder_name FROM Course")} == {row[0] for row in demo.TIMETABLE}
         assert c.execute("SELECT count(*) FROM Lecture").fetchone()[0] >= 60
         assert c.execute("SELECT count(*) FROM Lecture l JOIN Course c ON l.course_id=c.id "
                          "WHERE c.folder_name='토질역학' AND l.date='2026-11-26'").fetchone()[0] == 0
@@ -137,8 +137,8 @@ def test_example_semester_does_not_look_its_note_up_by_path(tmp_path, monkeypatc
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="the example recordings need ffmpeg")
-def test_example_timetable_uses_three_hour_blocks(tmp_path):
-    """Three-hour classes (09:00–11:50): 75-minute ones left the week grid looking thin (user, 2026-11-26)."""
+def test_example_timetable_is_an_ordinary_week_of_three_credit_courses(tmp_path):
+    """75 minutes twice a week or three hours once, each with a room and a made-up lecturer (user, 2026-11-29)."""
     from lecturehub.ui.library import Library
 
     now = datetime(2026, 11, 26, 14, 0).astimezone()
@@ -146,7 +146,11 @@ def test_example_timetable_uses_three_hour_blocks(tmp_path):
     demo.make(dest, now=now)
     lib = Library(dest)
     classes = [c for d in lib.week_view(now)["days"] for c in d["classes"]]
-    assert classes and all(c["end_ms"] - c["start_ms"] == 170 * 60 * 1000 for c in classes)
+    assert all(c.get("room") and c.get("professor") for c in classes if c["kind"] == "정규")
+    weekly = {}
+    for c in (c for c in classes if c["kind"] != "보강"):
+        weekly.setdefault(c["course"], []).append((c["end_ms"] - c["start_ms"]) // 60_000)
+    assert len(weekly) == 6 and all(v in ([75, 75], [170]) for v in weekly.values())
     # the month calendar is not empty outside this week: midterms behind, a presentation, a report and finals ahead
     december = lib.calendar(2026, 12, now.date())["events"]
     assert sum(e["kind"] == "exam" for e in december) == 3 and {"presentation", "report"} <= {e["kind"] for e in december}

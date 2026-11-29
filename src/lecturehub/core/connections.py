@@ -33,6 +33,14 @@ PROVIDERS: dict[str, dict] = {
         "test_header": lambda key: {"Authorization": f"Bearer {key}"},
         "note": "녹음 조각이 Groq로 전송됩니다. 과목별 동의가 있어야 보냅니다.",
     },
+    "anthropic": {
+        "label": "Anthropic Claude API (전사 교정)", "keyring": "anthropic", "env": "ANTHROPIC_API_KEY",
+        "help_url": "https://console.anthropic.com/settings/keys",
+        "steps": "Anthropic 콘솔에서 'Create Key'를 눌러 만든 키를 붙여 넣으세요. 전사 교정을 API로 할 때만 필요합니다.",
+        "test_url": "https://api.anthropic.com/v1/models?limit=1",
+        "test_header": lambda key: {"x-api-key": key, "anthropic-version": "2023-06-01"},
+        "note": "전사 글과 강의자료 글이 Anthropic으로 전송됩니다(소리는 아님). 쓴 만큼 요금이 나옵니다.",
+    },
     "etl": {
         "label": "서울대 eTL (공지·과제·자료)", "keyring": "etl-canvas", "env": "LECTUREHUB_ETL_TOKEN",
         "help_url": "https://myetl.snu.ac.kr/profile/settings",

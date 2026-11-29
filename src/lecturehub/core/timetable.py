@@ -19,6 +19,8 @@ from lecturehub.core.textio import read_text_any
 DAYS = "월화수목금토일"
 FILE = "시간표.csv"
 HEADER = ["폴더", "과목", "요일", "시작", "종료"]
+# optional columns, each written only when some class has a value (user 2026-11-29)
+EXTRA = (("room", "강의실"), ("professor", "교수"))
 _BAD = re.compile(r'[<>:"/\\|?*\x00-\x1f]')
 _TIME = re.compile(r"^([01]?\d|2[0-3]):[0-5]\d$")
 
@@ -52,8 +54,18 @@ def _minutes(text: str) -> int:
     return int(hour) * 60 + int(minute)
 
 
+def extra_text(value, label: str) -> str:
+    """A classroom or lecturer name as typed, on one line; empty is fine."""
+    raw = str(value or "")
+    text = " ".join(raw.split())
+    if len(text) > 40 or text[:1] in ("=", "+", "-", "@") or \
+            any(unicodedata.category(ch) in ("Cc", "Cf") and ch != "\t" for ch in raw):
+        raise TimetableError(f"{label} 칸에 쓸 수 없는 값입니다: {text[:40]!r}")
+    return text
+
+
 def clean(courses: list[dict]) -> list[dict]:
-    """Validate ``[{name, folder?, slots: [{day, start, end}]}]``; reject duplicates and overlapping classes."""
+    """Validate ``[{name, folder?, slots: [{day, start, end, room?, professor?}]}]``; reject duplicates and overlapping classes."""
     out, seen, taken = [], set(), []
     for row in courses or []:
         name = str(row.get("name", "")).strip()
@@ -71,7 +83,8 @@ def clean(courses: list[dict]) -> list[dict]:
                 if oday == day and _minutes(start) < _minutes(oend) and _minutes(ostart) < _minutes(end):
                     raise TimetableError(f"{day} {start}~{end}: '{folder}'·'{other}' 수업 시간이 겹칩니다.")
             taken.append((folder, day, start, end))
-            slots.append({"day": day, "start": start, "end": end})
+            extra = {key: extra_text(slot.get(key), label) for key, label in EXTRA}
+            slots.append({"day": day, "start": start, "end": end, **{k: v for k, v in extra.items() if v}})
         out.append({"name": name or folder, "folder": folder, "slots": slots})
     return out
 
@@ -79,10 +92,12 @@ def clean(courses: list[dict]) -> list[dict]:
 def to_csv(courses: list[dict]) -> str:
     buf = io.StringIO()
     writer = csv.writer(buf, lineterminator="\n")
-    writer.writerow(HEADER)
+    used = [(key, label) for key, label in EXTRA if any(s.get(key) for c in courses for s in c["slots"])]
+    writer.writerow(HEADER + [label for _, label in used])
     for course in courses:
         for slot in course["slots"]:
-            writer.writerow([course["folder"], course["name"], slot["day"], slot["start"], slot["end"]])
+            row = [course["folder"], course["name"], slot["day"], slot["start"], slot["end"]]
+            writer.writerow(row + [slot.get(key, "") for key, _ in used])
     return buf.getvalue()
 
 
@@ -103,8 +118,19 @@ def read(root: Path) -> list[dict]:
         course = courses.setdefault(folder, {"name": (row.get("과목") or folder).strip(), "folder": folder, "slots": []})
         day, start, end = ((row.get(k) or "").strip() for k in ("요일", "시작", "종료"))
         if day in tuple(DAYS) and _TIME.match(start) and _TIME.match(end):
-            course["slots"].append({"day": day, "start": start.zfill(5), "end": end.zfill(5)})
+            extra = {key: " ".join((row.get(label) or "").split()) for key, label in EXTRA}
+            course["slots"].append({"day": day, "start": start.zfill(5), "end": end.zfill(5),
+                                    **{k: v for k, v in extra.items() if v}})
     return list(courses.values())
+
+
+def details(root: Path) -> dict:
+    """{(folder, 요일, "HH:MM" start): {room?, professor?}} as written; empty if the file cannot be read."""
+    try:
+        return {(c["folder"], s["day"], s["start"]): {key: s[key] for key, _ in EXTRA if s.get(key)}
+                for c in read(root) for s in c["slots"]}
+    except (OSError, ValueError, csv.Error):
+        return {}
 
 
 def write(root: Path, courses: list[dict], *, now: datetime | None = None) -> dict:

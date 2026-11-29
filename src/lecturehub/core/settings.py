@@ -479,3 +479,23 @@ def set_live_engine(value: str) -> str:
         raise ValueError("실시간 전사 엔진을 다시 고르세요")
     save({"live_engine": value})
     return value
+
+
+# user 2026-11-28: correct each Google transcript with Sonnet and the slides; "api cli둘다 가능하게 선택할 수 있게"
+CORRECT_BACKENDS = {
+    "cli": "Claude Code(claude -p, 내 구독) — Sonnet",
+    "api": "Anthropic API(키 필요, 쓴 만큼 요금) — Sonnet",
+    "off": "끄기 — 전사본을 교정하지 않음",
+}
+
+
+def correct_backend() -> str:
+    value = load().get("correct_backend")
+    return value if value in CORRECT_BACKENDS else "cli"
+
+
+def set_correct_backend(value: str) -> str:
+    if value not in CORRECT_BACKENDS:
+        raise ValueError("전사 교정 방식을 다시 고르세요")
+    save({"correct_backend": value})
+    return value

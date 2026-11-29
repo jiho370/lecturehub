@@ -43,6 +43,9 @@ PROVIDERS = {
     "whisper_groq": Provider("whisper_groq", "whisper", "reference", "jobs_whisper", " (Whisper)",
                              "gemini_transcribe", _groq_qa),
     "mai_playground": Provider("mai_playground", "mai", "content", "jobs_mai", " (MAI)", "mai"),
+    # a Sonnet-corrected copy of a transcript (correct.py): no sound, no chunks; written in Google's layout
+    "claude_correct": Provider("claude_correct", "corrected", "content", "jobs_correct", " (교정)",
+                               "gemini_transcribe"),
 }
 
 

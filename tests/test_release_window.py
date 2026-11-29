@@ -484,6 +484,8 @@ function miniPage() {  // mini.html: its inline script against a stub page and a
       ai_select: async () => ({ ok: true }),
       folder_layout_get: async () => ({ ok: false, error: "합성" }), audio_cleanup_get: async () => ({ ok: true, enabled: false, days: 7 }),
       live_engine_get: async () => ({ ok: true, engine: "quick", choices: { quick: "Gemini Live" } }),
+      correct_backend_get: async () => ({ ok: true, backend: "cli", choices: { cli: "Claude Code", off: "끔" }, problem: "",
+        courses: courses.map((c) => ({ course: c, allowed: false })) }),
       about: async () => ({ ok: true, version: "0", folders: {}, notices: [] }),
       consent_list: async () => ({ rows: courses.map((c) => ({ provider: "ai_app_link", course: c, label: "AI 앱 연결" })) }),
       update_status: async () => ({ possible: true, on: true }),
@@ -680,7 +682,7 @@ function miniPage() {  // mini.html: its inline script against a stub page and a
       dayAttrs: (iso, today, count) => ` role="button" aria-label="${iso}, 일정 ${count}개"` };
     const names = Object.keys(env);
     const made = new Function(...names, helpers + cut(src, "  async function renderHome() {", "  function renderTodo(r) {") + '\nreturn {renderHome};')(...names.map((n) => env[n]));
-    for (const [year,month] of [[2026,11],[2027,2],[2026,4]]) {
+    for (const [year,month] of [[2026,11],[2026,2],[2026,8]]) {
       ui.home={year,month}; await made.renderHome();
       out[`${year}-${month}`]={html:elements.homeGrid.innerHTML,title:elements.homeTitle.textContent,min:elements.home.style['--month-min']};
     }
@@ -1147,7 +1149,7 @@ def test_start_notices_stay_in_a_dialog_that_nothing_waits_for(tmp_path):
 
 # ---------------------------------------------------------------- the settings menu (user 2026-11-25)
 SECTION_TITLES = ["화면", "시간표 · 학기", "폴더 구성", "알림 · 업데이트", "과목별 녹음 허락", "녹음 자동 정리", "실시간 전사 엔진",
-                  "AI 엔진", "수업 중 공지 찾기", "AI 앱 연결", "계정 연결", "프로그램", "기능 상태", "외부 전송 동의",
+                  "전사 교정", "AI 엔진", "수업 중 공지 찾기", "AI 앱 연결", "계정 연결", "프로그램", "기능 상태", "외부 전송 동의",
                   "실험실 (선택 기능)", "앱 정보 · 문제 보고"]
 if (WEB.parents[1] / "booking").is_dir():
     SECTION_TITLES.append("그스룸")
@@ -1439,12 +1441,12 @@ def test_UI_WEEK_004_five_columns_and_saturday_item(tmp_path):
 
 @needs_node
 def test_UI_WEEK_005_full_month_weeks_items_candidates_and_stale_response(tmp_path):
-    """D-081 / UI-WEEK-005: four, five and six complete weeks, compact items and existing day targets."""
+    """D-081 / UI-WEEK-005: four, five and six complete weeks (Sunday first: 2026-2, 2026-11, 2026-8), compact items and existing day targets."""
     view = {"ok": True, "today": "2026-11-25", "exceptions": [], "candidates": [{"id": "candidate"}],
             "events": [{"id": f"synthetic-{n}", "course": "합성과목 가", "date": "2026-11-25", "kind": "quiz",
                         "title": f"합성 일정 {n}", "kind_label": "퀴즈"} for n in range(5)]}
     seen = _node(tmp_path, "homemonth", view)
-    for key, days, minimum in (("2026-11", 30, "336px"), ("2027-2", 28, "272px"), ("2026-4", 30, "304px")):
+    for key, days, minimum in (("2026-11", 30, "304px"), ("2026-2", 28, "272px"), ("2026-8", 31, "336px")):
         assert seen[key]["html"].count('class="day') == days
         assert seen[key]["min"] == minimum
     html = seen["2026-11"]["html"]
@@ -1455,7 +1457,7 @@ def test_UI_WEEK_005_full_month_weeks_items_candidates_and_stale_response(tmp_pa
     assert html.count("<div") == html.count("</div>")  # entries are joined as elements, never cut mid-tag
     assert seen["candidates"] == "확인할 일정 후보 1건"
     assert seen["final_title"] == "2027년 2월" and seen["candidates_hidden"] and "합성 오류" in seen["error"]
-    assert seen["calls"] == [[2026,11],[2027,2],[2026,4]]
+    assert seen["calls"] == [[2026,11],[2026,2],[2026,8]]
 
 
 @needs_node
