@@ -21,6 +21,29 @@ def test_REC_PERM_001_states_persist_without_database(tmp_path):
         permission.set_state(root, "가상 과목", "yes")
 
 
+def test_a_broken_permission_file_keeps_forbidden_from_the_last_good_copy(tmp_path):
+    """Security review 2026-11-30: a broken file read as "no course forbidden"."""
+    permission.set_state(tmp_path, "가상 과목", "forbidden")
+    permission.set_state(tmp_path, "다른 과목", "allowed")  # this save keeps the first state as .bak
+    path = tmp_path / "_lecturehub" / "recording_permissions.json"
+    path.write_text("{ broken", encoding="utf-8")
+    check = permission.check(tmp_path, "가상 과목")
+    assert check["allowed"] is False and not check["unreadable"]
+    # neither file readable: recording is not blocked by the failure (D-050) but it is said plainly
+    path.with_name(path.name + ".bak").write_text("[]", encoding="utf-8")
+    check = permission.check(tmp_path, "가상 과목")
+    assert check["allowed"] and check["unreadable"] and check["warning"] == permission.UNREADABLE
+    # the next save sets the broken file aside instead of overwriting it silently
+    permission.set_state(tmp_path, "가상 과목", "forbidden")
+    assert list(path.parent.glob("recording_permissions.json.corrupt-*"))
+    assert permission.check(tmp_path, "가상 과목")["allowed"] is False
+
+
+def test_a_missing_permission_file_is_an_ordinary_new_semester(tmp_path):
+    check = permission.check(tmp_path, "가상 과목")
+    assert check["allowed"] and not check["unreadable"] and check["warning"] == permission.WARNING
+
+
 def test_REC_PERM_001_backend_blocks_recording_and_captions_before_spawn(tmp_path, monkeypatch):
     from lecturehub.ui.backend import Backend
 

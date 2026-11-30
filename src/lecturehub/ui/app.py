@@ -31,6 +31,9 @@ CLOSE_WHILE_RECORDING = ("녹음 중입니다", "창을 닫지 않고 작업 표
 CONSENT_UNCONFIRMED = "동의 확인 창을 거치지 않아 동의를 저장하지 않았습니다. 다시 눌러 주세요."
 PERMISSION_UNCONFIRMED = "확인 창을 거치지 않아 녹음 허락을 바꾸지 않았습니다. 다시 눌러 주세요."
 CONSENT_TOKEN_TTL_S = 300
+RECORDING_OUTSIDE = "데이터 폴더 안의 녹음 파일만 전사할 수 있습니다."
+ONCE_KEY = "\x01"  # course slot of a this-recording-only token: "\x01" + the file's resolved path
+ONCE_PROVIDERS = ("gemini_transcribe", "whisper_groq", "mai_playground")
 # [Codex에 연결] / [Claude 데스크톱에 연결]: what connecting means once "AI 앱이 고칠 수 있게" is on (integration review)
 AI_WRITES_WARNING = ("AI 앱이 일정·정리본을 바꾸려 하면 종류마다 처음에 Lecture Hub가 묻습니다. 자료에 숨은 문장에 AI가 속을 수 "
                      "있으니 직접 부탁한 변경만 허용하세요. 바뀐 것은 'AI가 바꾼 것'에서 되돌릴 수 있습니다.")
@@ -1006,12 +1009,63 @@ class Api:
         return self._backend.transcription_check(master, course)
 
     def transcription_start(self, consent=False, master=None, course=None, token=None):
-        if consent:  # a stored (per-course) consent needs the native confirmation window's token
+        if master and self._recording_path(master) is None:
+            return {"ok": False, "reason": RECORDING_OUTSIDE}
+        if consent:  # stored or this-time-only, the yes comes from the native confirmation window's token
             info = self._backend.transcription_check(master, course)
-            if info.get("needs_consent") and not info.get("once_only") \
-                    and not self._take_consent_token(token, "gemini_transcribe", info.get("course")):
+            if info.get("needs_consent") and not self._consent_ok(token, "gemini_transcribe", info):
                 return {"ok": False, "reason": CONSENT_UNCONFIRMED, "needs_confirm": True}
         return self._backend.transcription_start(bool(consent), master, course)
+
+    # Security review 2026-11-30: a page script could name any audio file on the PC, or skip the native window for
+    # a recording without a course (the page drew its own dialog). Only files under the data folder (or the
+    # recordings folder) are sent, and a this-time-only yes is a token bound to that one file.
+    def _recording_path(self, master) -> str | None:
+        """The resolved path when ``master`` is an existing file under the data or recordings folder, else None."""
+        try:
+            path = Path(str(master or "")).resolve(strict=True)
+        except (OSError, RuntimeError, ValueError):
+            return None
+        if not path.is_file():
+            return None
+        for folder in (getattr(self._backend, "root", None), getattr(self._backend, "out_dir", None)):
+            if folder is None:
+                continue
+            try:
+                path.relative_to(Path(folder).resolve())
+                return str(path)
+            except (OSError, ValueError):
+                continue
+        return None
+
+    def _consent_ok(self, token, provider, info: dict) -> bool:
+        if info.get("once_only"):
+            path = self._recording_path(info.get("master"))
+            return bool(path) and self._take_consent_token(token, provider, ONCE_KEY + path)
+        return self._take_consent_token(token, provider, info.get("course"))
+
+    def consent_once(self, provider, master):
+        """Native yes for one recording without a course (never stored, D-052); the token is bound to the file."""
+        provider = str(provider or "")
+        notice = self._consent_notice(provider) if provider in ONCE_PROVIDERS else None
+        path = self._recording_path(master)
+        if notice is None or path is None:
+            return {"ok": False, "error": "알 수 없는 동의 요청입니다." if notice is None else RECORDING_OUTSIDE}
+        window = self._main
+        if window is None or not hasattr(window, "create_confirmation_dialog"):
+            return {"ok": False, "error": "동의 확인 창을 띄우지 못했습니다."}
+        title = CONSENT_TITLES.get(provider, "동의")
+        message = f"{notice}\n\n녹음: {Path(path).name}\n과목이 정해지지 않은 녹음이라 이번에만 적용하며 저장하지 않습니다."
+        if not window.create_confirmation_dialog(f"이 녹음 · {title}", message):
+            return {"ok": True, "yes": False}
+        import secrets
+        import time
+
+        token = secrets.token_urlsafe(18)
+        now = time.monotonic()
+        self._consent_tokens = {t: v for t, v in self._consent_tokens.items() if now - v[2] < CONSENT_TOKEN_TTL_S}
+        self._consent_tokens[token] = (provider, ONCE_KEY + path, now)
+        return {"ok": True, "yes": True, "token": token}
 
     # Persistent consent (security review 2026-11-05): anything that can run JS in the window (e.g. a script in a
     # note) could otherwise pass consent=true. Storing a course's consent therefore needs a one-time token that
@@ -1019,7 +1073,7 @@ class Api:
     def consent_confirm(self, provider, course):
         provider, course = str(provider or ""), str(course or "")
         notice = self._consent_notice(provider)
-        if notice is None or not course or "\x00" in course:  # NUL: the key shape of a several-course token
+        if notice is None or not course or "\x00" in course or ONCE_KEY in course:  # key shapes of other tokens
             return {"ok": False, "error": "알 수 없는 동의 요청입니다."}
         window = self._main
         if window is None or not hasattr(window, "create_confirmation_dialog"):
@@ -1190,13 +1244,21 @@ class Api:
         return self._backend.recording_engines(str(master), str(course or ""))
 
     def engine_start(self, engine, master, course="", consent=False, language="", token=None):
-        if consent and str(engine) in ("google", "gemini", "gemini_transcribe"):  # Google may store consent
+        if self._recording_path(master) is None:
+            return {"ok": False, "reason": RECORDING_OUTSIDE}
+        if consent:
+            from lecturehub.transcription.consent import named
             from lecturehub.ui.backend import _course_of
 
-            info = self._backend.transcription_check(str(master), str(course or "") or _course_of(str(master)))
-            if info.get("needs_consent") and not info.get("once_only") \
-                    and not self._take_consent_token(token, "gemini_transcribe", info.get("course")):
-                return {"ok": False, "reason": CONSENT_UNCONFIRMED, "needs_confirm": True}
+            course_used = str(course or "") or _course_of(str(master))
+            if str(engine) in ("google", "gemini", "gemini_transcribe"):  # Google may store consent
+                info = self._backend.transcription_check(str(master), course_used)
+                if info.get("needs_consent") and not self._consent_ok(token, "gemini_transcribe", info):
+                    return {"ok": False, "reason": CONSENT_UNCONFIRMED, "needs_confirm": True}
+            elif not named(course_used):  # Whisper / MAI store nothing here; only the blank-course yes is asked
+                provider = {"whisper": "whisper_groq", "mai": "mai_playground"}.get(str(engine), "")
+                if not self._consent_ok(token, provider, {"once_only": True, "master": master}):
+                    return {"ok": False, "reason": CONSENT_UNCONFIRMED, "needs_confirm": True}
         return self._backend.engine_start(str(engine), str(master), str(course or ""), bool(consent),
                                           str(language or ""))
 

@@ -317,9 +317,11 @@
     const language = engine === "mai" ? "" : (sel ? sel.value : "");
     if (engine === "google" && language === "auto") { toast("Google은 자동 언어를 못 씁니다 — 언어를 고르세요"); return; }
     let r = await api.engine_start(engine, master, L.course, false, language);
-    if (!r.ok && r.needs_consent) {
-      if (!(await dialog({ title: `${label}로 이 녹음을 보낼까요?`, body: `${r.notice}\n과목이 정해지지 않은 녹음이라 이번에만 적용합니다(저장하지 않음).`, ok: "보내고 전사", cancel: "취소" }))) return;
-      r = await api.engine_start(engine, master, L.course, true, language);
+    if (!r.ok && r.needs_consent) {  // a recording without a course: native window, token bound to this file
+      const q = await api.consent_once(engine === "whisper" ? "whisper_groq" : "mai_playground", master);
+      if (!q.ok) { toast(q.error); return; }
+      if (!q.yes) return;
+      r = await api.engine_start(engine, master, L.course, true, language, q.token);
     }
     if (!r.ok) { toast(r.reason || r.error || `${label} 전사를 시작하지 못했습니다`); return; }
     toast(engine === "mai" ? (r.hint || "MAI 조각을 만들어 올리기 시작했습니다") : `${label} 전사를 시작했습니다`);
@@ -2864,9 +2866,11 @@
       if (!q.ok) { toast(q.error); return; }
       if (!q.yes) return;
       consent = true; token = q.token;
-    } else if (info.needs_consent) {
-      consent = await dialog({ title: "Google로 녹음을 보낼까요?", body: `${info.notice}\n과목: ${info.course || "(미지정)"}\n\n${info.once_only ? "과목이 정해지지 않아 이번 녹음에만 적용합니다(저장하지 않음)." : "이 과목에서는 한 번만 묻습니다."}`, ok: "보내고 전사", cancel: "취소" });
-      if (!consent) return;
+    } else if (info.needs_consent) {  // no course: this recording only, also through the native window
+      const q = await api.consent_once("gemini_transcribe", info.master);
+      if (!q.ok) { toast(q.error); return; }
+      if (!q.yes) return;
+      consent = true; token = q.token;
     }
     const r = await api.transcription_start(consent, master || null, master ? course : null, token);
     toast(r.message || (r.ok ? "Google 전사를 시작했습니다" : r.reason || "시작하지 못했습니다"));

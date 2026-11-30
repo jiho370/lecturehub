@@ -178,14 +178,18 @@ def test_SEC_005_consent_token_comes_only_from_the_native_dialog_and_is_used_onc
 
 
 class _Backend:
-    def __init__(self, course, granted=False):
+    def __init__(self, course, root: Path, granted=False):
         self.course, self.granted, self.started = course, granted, []
+        self.root = self.out_dir = root
+        self.master = root / "녹음" / "m.mp3"
+        self.master.parent.mkdir(parents=True, exist_ok=True)
+        self.master.write_bytes(b"x")
 
     def transcription_check(self, master=None, course=None):
         course = course if course is not None else self.course
         named = bool(course)
-        return {"master": "m.mp3", "course": course, "needs_consent": not named or not self.granted,
-                "once_only": not named, "notice": "n"}
+        return {"master": str(master or self.master), "course": course,
+                "needs_consent": not named or not self.granted, "once_only": not named, "notice": "n"}
 
     def transcription_start(self, consent, master=None, course=None, **kw):
         self.started.append((consent, master, course))
@@ -197,19 +201,65 @@ class _Backend:
 
 
 def test_SEC_006_stored_transcription_consent_needs_the_token_but_once_only_and_granted_flows_work(tmp_path):
-    backend = _Backend("구조역학")
+    backend = _Backend("구조역학", tmp_path)
+    m = str(backend.master)
     api = Api(backend, _Library(tmp_path))
     result = api.transcription_start(True)  # a page script passing consent=true
     assert result["ok"] is False and result["needs_confirm"] and backend.started == []
-    assert api.engine_start("google", "m.mp3", "구조역학", True)["ok"] is False and backend.started == []
+    assert api.engine_start("google", m, "구조역학", True)["ok"] is False and backend.started == []
     api._main = _Window(True)
     q = api.consent_confirm("gemini_transcribe", "구조역학")
     assert api.transcription_start(True, None, None, q["token"])["ok"] and backend.started == [(True, None, None)]
     q = api.consent_confirm("gemini_transcribe", "구조역학")
-    assert api.engine_start("google", "m.mp3", "구조역학", True, "ko", q["token"])["ok"]
-    # nothing is stored for a blank course (asked each time) or an already-agreed course: no token needed
-    blank = _Backend("")
-    assert Api(blank, _Library(tmp_path)).transcription_start(True)["ok"] and blank.started
-    agreed = _Backend("구조역학", granted=True)
+    assert api.engine_start("google", m, "구조역학", True, "ko", q["token"])["ok"]
+    # an already-agreed course needs no token
+    agreed = _Backend("구조역학", tmp_path, granted=True)
     assert Api(agreed, _Library(tmp_path)).transcription_start(True)["ok"]
     assert Api(agreed, _Library(tmp_path)).transcription_start(False)["ok"]
+
+
+def test_SEC_007_a_blank_course_yes_comes_from_the_native_window_and_is_bound_to_that_one_file(tmp_path):
+    """Security review 2026-11-30: the page drew its own dialog for a recording without a course."""
+    backend = _Backend("", tmp_path)
+    m = str(backend.master)
+    other = tmp_path / "녹음" / "other.mp3"
+    other.write_bytes(b"x")
+    api = Api(backend, _Library(tmp_path))
+    assert api.transcription_start(True)["needs_confirm"] and backend.started == []  # page script: refused
+    assert api.engine_start("whisper", m, "", True)["needs_confirm"] and backend.started == []
+    api._main = _Window(False)
+    assert api.consent_once("whisper_groq", m) == {"ok": True, "yes": False}
+    api._main = _Window(True)
+    q = api.consent_once("whisper_groq", m)
+    assert q["yes"] and "m.mp3" in api._main.asked[0][1]
+    assert api.engine_start("whisper", str(other), "", True, "", q["token"])["ok"] is False  # another file
+    q = api.consent_once("whisper_groq", m)
+    assert api.engine_start("mai", m, "", True, "", q["token"])["ok"] is False  # another provider
+    q = api.consent_once("whisper_groq", m)
+    assert api.engine_start("whisper", m, "", True, "", q["token"])["ok"]
+    assert api.engine_start("whisper", m, "", True, "", q["token"])["ok"] is False  # one time only
+    q = api.consent_once("gemini_transcribe", m)
+    assert api.transcription_start(True, None, None, q["token"])["ok"]
+    assert backend.started == [("whisper", True), (True, None, None)]
+    # a named course for Whisper/MAI: stored consent is checked by the transcription job itself, no token here
+    assert api.engine_start("whisper", m, "구조역학", True)["ok"]
+    # the one-time key shape cannot be asked for through the per-course dialog
+    assert api.consent_confirm("whisper_groq", "\x01" + m)["ok"] is False
+    assert api.consent_once("claude_correct", m)["ok"] is False
+
+
+def test_SEC_008_only_recordings_under_the_data_folder_are_sent(tmp_path):
+    root = tmp_path / "semester"
+    backend = _Backend("구조역학", root, granted=True)
+    outside = tmp_path / "private.m4a"
+    outside.write_bytes(b"x")
+    api = Api(backend, _Library(root))
+    api._main = _Window(True)
+    for path in (str(outside), str(root / "녹음" / ".." / ".." / "private.m4a"), str(root / "없음.mp3"), str(root)):
+        assert api.engine_start("whisper", path, "구조역학")["ok"] is False, path
+        assert api.transcription_start(True, path, "구조역학")["ok"] is False, path
+        assert api.consent_once("whisper_groq", path)["ok"] is False, path
+    assert api.engine_start("whisper", "", "구조역학")["ok"] is False
+    assert backend.started == []
+    assert api.engine_start("whisper", str(backend.master), "구조역학")["ok"]
+    assert api.transcription_start(True, str(backend.master), "구조역학")["ok"]

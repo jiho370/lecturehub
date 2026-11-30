@@ -77,7 +77,10 @@ def _stored(provider: str) -> str | None:
 
 
 def _from_env(provider: str) -> str | None:
-    return os.environ.get(PROVIDERS[provider]["env"]) or None
+    value = os.environ.get(PROVIDERS[provider]["env"]) or None
+    if value and provider == "etl" and not etl_site.token_fits():
+        return None  # same rule as the stored token: after the site changes it is not sent to the new host
+    return value
 
 
 def key_for(provider: str) -> str | None:

@@ -456,6 +456,7 @@ def test_the_page_policy_blocks_inline_script_and_talks_to_no_network():
     assert policy["default-src"] == ["'none'"] and policy["connect-src"] == ["'none'"]
     assert "'unsafe-inline'" not in policy["script-src"] and "'unsafe-eval'" not in policy["script-src"]
     assert not any(source.startswith("http") for source in policy["script-src"])
+    assert policy["script-src"] == ["'self'"]  # not "file:": any .js file on the disk (security review 2026-11-30)
     assert policy["object-src"] == ["'none'"] and policy["base-uri"] == ["'none'"]
     assert not re.search(r"<script(?![^>]*\bsrc=)[^>]*>", page)  # no inline script in the page itself
     assert not re.search(r"\son[a-z]+\s*=\s*[\"']", page)  # no inline event handler either

@@ -44,11 +44,13 @@ Fetch = Callable[[str, str], tuple[object, str | None]]  # (url, token) -> (json
 def load_token() -> str | None:
     """The saved token, only while it belongs to the site in use (a token made for one school never goes to
     another school's address after the user changes it)."""
+    if not etl_site.token_fits():
+        return None  # the environment token too (security review 2026-11-30)
     try:
         import keyring
 
         token = keyring.get_password(KEYRING_SERVICE, KEYRING_NAME)
-        if token and etl_site.token_fits():
+        if token:
             return token
     except Exception:  # noqa: BLE001, S110 - a broken keyring backend means "not connected"
         pass

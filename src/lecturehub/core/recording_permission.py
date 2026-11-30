@@ -2,6 +2,8 @@
 from __future__ import annotations
 
 import json
+import shutil
+import time
 from pathlib import Path
 
 from lecturehub.recorder.heartbeat import write_json
@@ -14,21 +16,70 @@ def _path(root: Path) -> Path:
     return Path(root) / "_lecturehub" / "recording_permissions.json"
 
 
+UNREADABLE = ("녹음 허락 기록 파일을 읽지 못했습니다. 금지로 정한 과목이면 녹음을 멈춰 주세요. "
+              "설정 → 녹음 허락에서 과목마다 다시 정할 수 있습니다.")
+
+
+def _read(path: Path) -> dict | None:
+    """The file's mapping; ``{}`` when it does not exist, ``None`` when it exists but cannot be read or parsed."""
+    for attempt in range(3):  # a cloud-synced folder can briefly deny the read (placeholder being fetched)
+        try:
+            data = json.loads(path.read_text(encoding="utf-8-sig"))
+            return data if isinstance(data, dict) else None
+        except FileNotFoundError:
+            return {}
+        except ValueError:
+            return None
+        except OSError:
+            if attempt == 2:
+                return None
+            time.sleep(0.2)
+    return None
+
+
+def _load(root: Path) -> tuple[dict, bool]:
+    """``(states, readable)``. A broken file falls back on the last good copy (``.bak``, kept by every save)
+    instead of silently reading as "no course forbidden" (security review 2026-11-30)."""
+    path = _path(root)
+    data = _read(path)
+    if data is None:
+        data = _read(path.with_name(path.name + ".bak"))
+        if not data:
+            return {}, False
+    return data, True
+
+
 def load(root: Path) -> dict:
-    try:
-        data = json.loads(_path(root).read_text(encoding="utf-8-sig"))
-        return data if isinstance(data, dict) else {}
-    except (OSError, ValueError):
-        return {}
+    return _load(root)[0]
 
 
 def check(root: Path, course: str) -> dict:
-    state = load(root).get(course, "unknown")
+    data, readable = _load(root)
+    state = data.get(course, "unknown")
     if state not in STATES:
         state = "unknown"
+    # An unreadable file still lets the recording start (D-050: capture is never blocked by a failure), but it is
+    # said plainly instead of the ordinary "not yet checked" advice.
+    warning = WARNING if state == "unknown" else ""
+    if not readable:
+        warning = UNREADABLE
     return {"course": course, "state": state, "label": STATES[state], "allowed": state != "forbidden",
-            "warning": WARNING if state == "unknown" else "",
+            "warning": warning, "unreadable": not readable,
             "reason": "녹음이 금지된 과목입니다. 녹음·실시간 자막을 시작할 수 없습니다." if state == "forbidden" else ""}
+
+
+def _save(root: Path, data: dict) -> None:
+    path = _path(root)
+    path.parent.mkdir(parents=True, exist_ok=True)
+    current = _read(path)
+    try:
+        if current:  # keep the last good copy for _load
+            shutil.copyfile(path, path.with_name(path.name + ".bak"))
+        elif current is None:  # a broken file is set aside, not overwritten
+            shutil.copyfile(path, path.with_name(f"{path.name}.corrupt-{time.strftime('%Y%m%d-%H%M%S')}"))
+    except OSError:
+        pass
+    write_json(path, data)
 
 
 def set_state(root: Path, course: str, state: str) -> dict:
@@ -36,8 +87,7 @@ def set_state(root: Path, course: str, state: str) -> dict:
         raise ValueError("과목과 녹음 허락 상태를 확인하세요.")
     data = load(root)
     data[course] = state
-    _path(root).parent.mkdir(parents=True, exist_ok=True)
-    write_json(_path(root), data)
+    _save(root, data)
     return check(root, course)
 
 
@@ -61,8 +111,7 @@ def set_many(root: Path, courses: list[str], state: str) -> list[dict]:
         raise ValueError("과목과 녹음 허락 상태를 확인하세요.")
     data = load(root)
     data.update({course: state for course in courses})
-    _path(root).parent.mkdir(parents=True, exist_ok=True)
-    write_json(_path(root), data)
+    _save(root, data)
     return [check(root, course) for course in courses]
 
 

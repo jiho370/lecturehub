@@ -65,6 +65,18 @@ def test_the_token_is_not_used_for_a_site_it_was_not_made_for(fake_keyring):
     assert back["default"] and not back["token_fits"] and etl_sync.load_token() is None
 
 
+def test_an_environment_token_is_not_sent_to_a_changed_site_either(monkeypatch):
+    """Security review 2026-11-30: only the keyring token was checked against the site."""
+    monkeypatch.setenv("LECTUREHUB_ETL_TOKEN", "t-env")
+    assert etl_sync.load_token() == "t-env" and connections.key_for("etl") == "t-env"
+    etl_site.set_base("canvas.example.ac.kr")
+    assert etl_sync.load_token() is None and connections.key_for("etl") is None
+    assert not {r["id"]: r for r in connections.status()}["etl"]["connected"]
+    assert connections.test("etl")["kind"] == "missing"  # nothing went to the new host
+    etl_site.set_base("")
+    assert etl_sync.load_token() == "t-env"
+
+
 def test_tokens_saved_before_the_change_belong_to_snu(fake_keyring):
     fake_keyring[("lecturehub", "etl-canvas")] = "t-old"  # no etl_token_host in settings yet
     assert etl_sync.load_token() == "t-old"
